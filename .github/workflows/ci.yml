@@ -30,8 +30,8 @@ jobs:
       - name: Build
         run: npm run build
         env:
-          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || 'https://qcqnnedlbyfybzdulfwv.supabase.co' }}
-          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY || 'sb_publishable_WQpgq3YWvMnlsak9Le_m7Q_UnxlemKb' }}
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || 'https://qqlpsnpedhwbqhmvwtld.supabase.co' }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY || 'sb_publishable_72qeTPIfiZpj8ScAGDRuXg_zxolfS_e' }}
       - name: Security audit (prod deps)
         run: npm audit --omit=dev --audit-level=high
 
@@ -42,8 +42,8 @@ jobs:
     # Los PR desde forks no reciben secretos: se omite en vez de fallar.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     env:
-      VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || 'https://qcqnnedlbyfybzdulfwv.supabase.co' }}
-      VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY || 'sb_publishable_WQpgq3YWvMnlsak9Le_m7Q_UnxlemKb' }}
+      VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || 'https://qqlpsnpedhwbqhmvwtld.supabase.co' }}
+      VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY || 'sb_publishable_72qeTPIfiZpj8ScAGDRuXg_zxolfS_e' }}
       E2E_ADMIN_EMAIL: ${{ secrets.E2E_ADMIN_EMAIL }}
       E2E_ADMIN_PASSWORD: ${{ secrets.E2E_ADMIN_PASSWORD }}
     steps:
@@ -70,8 +70,8 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     env:
       CI: 'true'
-      VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || 'https://qcqnnedlbyfybzdulfwv.supabase.co' }}
-      VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY || 'sb_publishable_WQpgq3YWvMnlsak9Le_m7Q_UnxlemKb' }}
+      VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || 'https://qqlpsnpedhwbqhmvwtld.supabase.co' }}
+      VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY || 'sb_publishable_72qeTPIfiZpj8ScAGDRuXg_zxolfS_e' }}
       E2E_ADMIN_EMAIL: ${{ secrets.E2E_ADMIN_EMAIL }}
       E2E_ADMIN_PASSWORD: ${{ secrets.E2E_ADMIN_PASSWORD }}
     steps:
