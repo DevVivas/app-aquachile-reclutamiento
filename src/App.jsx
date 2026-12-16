@@ -12,6 +12,7 @@ import GestionOfertasPage from '@/pages/ofertas-admin/GestionOfertasPage.jsx'
 import DetalleOfertaPage from '@/pages/portal/DetalleOfertaPage.jsx'
 import PortalOfertasPage from '@/pages/portal/PortalOfertasPage.jsx'
 import SeguimientoPostulacionPage from '@/pages/portal/SeguimientoPostulacionPage.jsx'
+import ReportesEjecutivosPage from '@/pages/reportes/ReportesEjecutivosPage.jsx'
 
 export default function App() {
   return (
@@ -24,12 +25,13 @@ export default function App() {
         <Route path={ROUTES.TRACKING} element={<SeguimientoPostulacionPage />} />
         <Route path={ROUTES.LOGIN} element={<LoginPage />} />
 
-        {/* Interno: dashboard, ofertas, catálogo de cargos/rubros y carpeta privada (requiere sesión) */}
+        {/* Interno: dashboard, ofertas, catálogo, reportes ejecutivos y carpeta privada (requiere sesión) */}
         <Route element={<RequireAuth />}>
           <Route path={ROUTES.ADMIN} element={<AdminLayout />}>
             <Route index element={<DashboardPage />} />
             <Route path="ofertas" element={<GestionOfertasPage />} />
             <Route path="catalogo" element={<CatalogoCargosRubrosPage />} />
+            <Route path="reportes" element={<ReportesEjecutivosPage />} />
             <Route path="solicitudes/:id/carpeta" element={<CarpetaPostulacionPage />} />
           </Route>
         </Route>
