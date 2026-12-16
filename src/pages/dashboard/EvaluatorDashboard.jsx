@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { isOpen, REQUEST_STATUS, STATUS_FILTER_ALL } from '@/constants/requestStatus.js'
+import { isOpen, matchesStatus, REQUEST_STATUS, STATUS_FILTER_ALL } from '@/constants/requestStatus.js'
 import { waitingTime } from '@/utils/waitingTime.js'
 import DashboardState from './components/DashboardState.jsx'
 import MetricCard from './components/MetricCard.jsx'
@@ -48,8 +48,7 @@ export default function EvaluatorDashboard() {
   const [statusFilter, setStatusFilter] = useState(STATUS_FILTER_ALL)
   const { loading, error, data, retry } = useApiData(loadRequests)
   const requests = (data?.requests ?? []).toSorted(byPriority)
-  const withStatus = (status) =>
-    status === STATUS_FILTER_ALL ? requests : requests.filter((request) => request.status === status)
+  const withStatus = (status) => requests.filter((request) => matchesStatus(request, status))
   const nextCase = requests.find(isOpen)
 
   return (

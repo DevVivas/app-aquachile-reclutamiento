@@ -47,7 +47,7 @@ export default function AdminDashboard() {
     <div className="dashboard-content">
       <PageHeading eyebrow="ADMINISTRACIÓN" title="Resumen del proceso">
         Revisa qué falta asignar y cómo se reparte el trabajo.{' '}
-        <Link to={ROUTES.TEAM}>Ver el equipo</Link>
+        <Link to={ROUTES.ADMIN_TEAM}>Ver el equipo</Link>
       </PageHeading>
       <DashboardState loading={loading} error={error} onRetry={retry} />
 

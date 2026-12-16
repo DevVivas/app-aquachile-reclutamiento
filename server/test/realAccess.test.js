@@ -27,7 +27,7 @@ after(() => {
 beforeEach(() => {
   supabase.queries.length = 0
   Object.assign(supabase.state, {
-    role: 'admin', hasProfile: true, accessValid: true, refreshValid: true, dbError: null,
+    role: 'admin', hasProfile: true, accessValid: true, active: true, area: null, noRequests: false, refreshValid: true, dbError: null,
   })
 })
 
@@ -113,8 +113,45 @@ describe('consultas según el rol', () => {
   })
 
   it('el admin obtiene el equipo', async () => {
-    const response = await api.get('/usuarios', SESSION)
-    assert.deepEqual(await response.json(), [{ id: USER_ID, name: 'Persona Real', role: 'admin' }])
+    const { miembros } = await (await api.get('/admin/equipo', SESSION)).json()
+    assert.equal(miembros[0].nombre, 'Persona Real')
+  })
+
+  it('el rol llega a las rutas: jefatura no asigna, no cambia estados ni baja documentos', async () => {
+    supabase.state.role = 'jefatura'
+    supabase.state.area = 'Comercial y Ventas'
+    const send = (path) => api.patch(path, {}, SESSION)
+    assert.equal((await send(`/solicitudes/${REQUEST_ID}/asignar`)).status, 403)
+    assert.equal((await send(`/solicitudes/${REQUEST_ID}/estado`)).status, 403)
+    assert.equal((await send(`/admin/equipo/${USER_ID}`)).status, 403)
+    const download = await api.get(`/solicitudes/${REQUEST_ID}/documentos/${USER_ID}/descarga`, SESSION)
+    assert.equal(download.status, 403)
+  })
+
+  it('jefatura consulta solo su área, también en los reportes', async () => {
+    supabase.state.area = 'Comercial y Ventas'
+    for (const path of ['/solicitudes', '/admin/reportes/resumen', `/solicitudes/${REQUEST_ID}/carpeta`]) {
+      supabase.queries.length = 0
+      const { response, queries } = await queriesFor('jefatura', path)
+      assert.equal(response.status, 200, path)
+      assert.equal(queries[0].params.familia_cargo, 'eq.Comercial y Ventas', path)
+    }
+  })
+
+  it('el evaluador no abre ni modifica casos ajenos', async () => {
+    supabase.state.role = 'evaluador'
+    supabase.state.noRequests = true
+    assert.equal((await api.get(`/solicitudes/${REQUEST_ID}/carpeta`, SESSION)).status, 404)
+    const change = await api.patch(`/solicitudes/${REQUEST_ID}/estado`, { estado: 'Completada' }, SESSION)
+    assert.equal(change.status, 404)
+  })
+
+  it('un rol desconocido o una cuenta desactivada no entran', async () => {
+    supabase.state.role = 'psicologo'
+    assert.equal((await api.get('/solicitudes', SESSION)).status, 403)
+    supabase.state.role = 'admin'
+    supabase.state.active = false
+    assert.equal((await api.get('/solicitudes', SESSION)).status, 403)
   })
 })
 

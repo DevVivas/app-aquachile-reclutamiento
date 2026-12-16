@@ -624,6 +624,7 @@
 .admin-app .status-pending { color: #94651f; background: #fbf2df; }
 .admin-app .status-progress { color: #426c8b; background: #eaf2f8; }
 .admin-app .status-finished { color: #34715a; background: #e9f4ed; }
+.admin-app .status-discarded { color: #475569; background: #f1f5f9; }
 
 .admin-app .empty-state {
   margin: 0;

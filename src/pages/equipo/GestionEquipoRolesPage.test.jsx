@@ -6,7 +6,7 @@ import * as useAuthModule from '@/auth/useAuth.js'
 import * as equipoService from '@/services/equipoService.js'
 
 vi.mock('@/auth/useAuth.js', () => ({
-  default: vi.fn(),
+  useAuth: vi.fn(),
 }))
 
 vi.mock('@/services/equipoService.js', () => ({
@@ -17,8 +17,8 @@ vi.mock('@/services/equipoService.js', () => ({
 describe('Gestión de equipo, roles RBAC y notificaciones (v6)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    useAuthModule.default.mockReturnValue({
-      user: { id: 'admin-1', name: 'Renato Admin', email: 'renato@aquachile.com', role: 'admin' },
+    useAuthModule.useAuth.mockReturnValue({
+      user: { id: 'admin-1', nombre: 'Renato Admin', email: 'renato@aquachile.com', rol: 'admin' },
     })
   })
 

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { REQUEST_STATUS, STATUS_FILTER_ALL } from '@/constants/requestStatus.js'
+import { matchesStatus, REQUEST_STATUS, STATUS_FILTER_ALL } from '@/constants/requestStatus.js'
 import DashboardState from './components/DashboardState.jsx'
 import MetricCard from './components/MetricCard.jsx'
 import PageHeading from './components/PageHeading.jsx'
@@ -14,11 +14,8 @@ export default function DashboardPage() {
   const { candidates = [], requests = [], candidateById = {} } = data ?? {}
 
   const countByStatus = (status) =>
-    requests.filter((request) => request.status === status).length
-  const filteredRequests =
-    statusFilter === STATUS_FILTER_ALL
-      ? requests
-      : requests.filter((request) => request.status === statusFilter)
+    requests.filter((request) => matchesStatus(request, status)).length
+  const filteredRequests = requests.filter((request) => matchesStatus(request, statusFilter))
 
   return (
     <div className="dashboard-content">

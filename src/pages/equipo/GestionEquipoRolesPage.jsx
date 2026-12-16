@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import useAuth from '@/auth/useAuth.js'
+import { useAuth } from '@/auth/useAuth.js'
 import { getTeamAndNotifications, updateTeamMemberRole } from '@/services/equipoService.js'
 
 const ROLE_DEFINITIONS = [
@@ -38,7 +38,7 @@ export default function GestionEquipoRolesPage() {
   const [feedback, setFeedback] = useState('')
   const [savingId, setSavingId] = useState('')
 
-  const currentRole = String(user?.role || '').toLowerCase()
+  const currentRole = String(user?.rol || '').toLowerCase()
   const isAdmin = currentRole === 'admin'
 
   const loadData = useCallback(async (signal) => {

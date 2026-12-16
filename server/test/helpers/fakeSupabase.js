@@ -22,12 +22,12 @@ const REQUEST = {
  * `state` permite cambiar el escenario y `queries` guarda las consultas recibidas.
  */
 export async function startFakeSupabase() {
-  const state = { role: 'admin', hasProfile: true, accessValid: true, refreshValid: true, dbError: null }
+  const state = { role: 'admin', hasProfile: true, accessValid: true, active: true, area: null, refreshValid: true, dbError: null }
   const queries = []
 
   const tables = {
-    profiles: () => (state.hasProfile ? [{ id: USER_ID, nombre: 'Persona Real', rol: state.role }] : []),
-    solicitudes: () => [REQUEST],
+    profiles: () => (state.hasProfile ? [{ id: USER_ID, nombre: 'Persona Real', rol: state.role, area: state.area, activo: state.active }] : []),
+    solicitudes: () => (state.noRequests ? [] : [REQUEST]),
     candidatos: () => [CANDIDATE],
     documentos: () => [{ bucket: 'cvs', storage_path: 'carpeta/cv.pdf' }],
     plantillas: () => [{ id: USER_ID, nombre: 'Informe', version: 1, storage_path: 'informe.docx' }],

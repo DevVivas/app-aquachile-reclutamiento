@@ -18,6 +18,8 @@ const ROLES = {
       'solicitudes:gestionar',
       'cv:ver',
       'plantillas:ver',
+      'equipo:ver',
+      'reportes:ver',
       'usuarios:gestionar',
     ],
   },
@@ -29,6 +31,8 @@ const ROLES = {
       'solicitudes:gestionar',
       'cv:ver',
       'plantillas:ver',
+      'equipo:ver',
+      'reportes:ver',
     ],
   },
   evaluador: {
@@ -37,7 +41,7 @@ const ROLES = {
   },
   jefatura: {
     alcance: 'area',
-    permisos: ['solicitudes:ver'],
+    permisos: ['solicitudes:ver', 'reportes:ver'],
   },
 }
 
