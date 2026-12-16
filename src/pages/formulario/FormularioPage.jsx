@@ -5,6 +5,7 @@ import FormField from './components/FormField.jsx'
 import ValidatedTextInput from './components/ValidatedTextInput.jsx'
 import { JOB_FAMILIES } from '@/constants/jobFamilies.js'
 import { ROUTES } from '@/constants/routes.js'
+import { getPublicCatalog } from '@/services/catalogoService.js'
 import { getPublicOfferById } from '@/services/ofertasService.js'
 import {
   CANDIDATE_NAME_MAX_LENGTH,
@@ -23,6 +24,25 @@ export default function FormularioPage() {
   const [linkedOffer, setLinkedOffer] = useState(null)
   const [offerLoading, setOfferLoading] = useState(Boolean(ofertaIdParam))
   const [offerError, setOfferError] = useState('')
+  const [availableFamilies, setAvailableFamilies] = useState(JOB_FAMILIES)
+  const [catalogCargos, setCatalogCargos] = useState([])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    getPublicCatalog({ signal: controller.signal })
+      .then((catalog) => {
+        if (Array.isArray(catalog?.rubros) && catalog.rubros.length > 0) {
+          setAvailableFamilies(catalog.rubros.map((r) => r.nombre))
+        }
+        if (Array.isArray(catalog?.cargos)) {
+          setCatalogCargos(catalog.cargos)
+        }
+      })
+      .catch(() => {
+        // Mantiene respaldo estático si aún no responde el catálogo
+      })
+    return () => controller.abort()
+  }, [])
 
   useEffect(() => {
     if (!ofertaIdParam) {
@@ -73,6 +93,15 @@ export default function FormularioPage() {
       successDialogRef.current.showModal()
     }
   }, [success])
+
+  const familyOptions =
+    linkedOffer && !availableFamilies.includes(linkedOffer.familiaCargo)
+      ? [linkedOffer.familiaCargo, ...availableFamilies]
+      : availableFamilies
+
+  const suggestedCargosForFamily = catalogCargos.filter(
+    (c) => !formData.jobFamily || c.familiaCargo === formData.jobFamily,
+  )
 
   return (
     <div className="formulario-background flex min-h-screen flex-col text-slate-900">
@@ -166,7 +195,7 @@ export default function FormularioPage() {
                 <option value="" disabled>
                   Selecciona una familia
                 </option>
-                {JOB_FAMILIES.map((family) => (
+                {familyOptions.map((family) => (
                   <option key={family} value={family}>
                     {family}
                   </option>
@@ -174,23 +203,44 @@ export default function FormularioPage() {
               </select>
             </FormField>
 
-            <ValidatedTextInput
-              id="jobTitle"
-              name="jobTitle"
-              label="Nombre del cargo"
-              placeholder="Ej. Jefe de Planta"
-              value={formData.jobTitle}
-              minLength={JOB_TITLE_MIN_LENGTH}
-              maxLength={JOB_TITLE_MAX_LENGTH}
-              readOnly={Boolean(linkedOffer)}
-              isValid={
-                formData.jobTitle.trim().length > 0 &&
-                !validateJobTitle(formData.jobTitle)
-              }
-              validationError={validationErrors.jobTitle}
-              onChange={handleInputChange}
-              onBlur={handleBlur}
-            />
+            <div>
+              <ValidatedTextInput
+                id="jobTitle"
+                name="jobTitle"
+                label="Nombre del cargo"
+                placeholder="Ej. Jefe de Planta"
+                value={formData.jobTitle}
+                minLength={JOB_TITLE_MIN_LENGTH}
+                maxLength={JOB_TITLE_MAX_LENGTH}
+                readOnly={Boolean(linkedOffer)}
+                isValid={
+                  formData.jobTitle.trim().length > 0 &&
+                  !validateJobTitle(formData.jobTitle)
+                }
+                validationError={validationErrors.jobTitle}
+                onChange={handleInputChange}
+                onBlur={handleBlur}
+              />
+              {!linkedOffer && suggestedCargosForFamily.length > 0 && (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs text-[#5A6570]">Cargos del catálogo:</span>
+                  {suggestedCargosForFamily.slice(0, 6).map((cargo) => (
+                    <button
+                      key={cargo.id}
+                      type="button"
+                      onClick={() =>
+                        handleInputChange({
+                          target: { name: 'jobTitle', value: cargo.nombre },
+                        })
+                      }
+                      className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs font-medium text-[#2E3E48] hover:border-[#D94E1F] hover:text-[#D94E1F]"
+                    >
+                      {cargo.nombre}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
 
             <FormField
               label="Curriculum Vitae"

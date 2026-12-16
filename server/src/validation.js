@@ -1,168 +1,194 @@
 import { HttpError } from './errors.js'
 
-// Estas reglas replican las del formulario (src/pages/formulario/constants.js).
-// El frontend ayuda al usuario; el backend es quien realmente las hace cumplir.
-export const CANDIDATE_NAME_MIN_LENGTH = 5
-export const CANDIDATE_NAME_MAX_LENGTH = 80
-export const JOB_TITLE_MIN_LENGTH = 3
-export const JOB_TITLE_MAX_LENGTH = 80
+const CANDIDATE_NAME_MIN = 3
+const CANDIDATE_NAME_MAX = 120
+const JOB_TITLE_MIN = 2
+const JOB_TITLE_MAX = 120
+const JOB_FAMILY_MAX = 100
+const NAME_PATTERN = /^[\p{L}][\p{L}\s'-]*$/u
+const JOB_TITLE_PATTERN = /^[\p{L}\d][\p{L}\d\s().,/-]*$/u
+const CONTROL_CHARS_PATTERN = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/
 
-export const OFFER_MODALITIES = ['Presencial', 'Híbrida', 'Remota', 'Turnos / Faena']
-export const OFFER_STATUSES = [
-  'Borrador',
-  'Publicada',
-  'Despublicada',
-  'Cerrada por cupos',
-  'Cerrada administrativamente',
-]
+const ALLOWED_MODALITIES = ['Presencial', 'Híbrido', 'Remoto', 'Turnos / Faena']
+const ALLOWED_OFFER_STATUSES = ['Borrador', 'Publicada', 'Cerrada']
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 
-const NAME_PATTERN =
-  /^[\p{L}][\p{L}\p{M}]*\.?(?:[ '\u2019-][\p{L}][\p{L}\p{M}]*\.?)*$/u
-const JOB_TITLE_ALLOWED_CHARS = /^[\p{L}\p{M}\p{N} .,'\u2019()/&+-]+$/u
-const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
-
-function readText(value, label) {
-  if (typeof value !== 'string' || !value.trim()) {
-    throw new HttpError(400, `El campo ${label} es obligatorio.`)
-  }
-  return value.trim()
+function normalizeText(value) {
+  if (typeof value !== 'string') return ''
+  return value.trim().replace(/\s+/g, ' ')
 }
 
-export function validateCandidateName(value) {
-  const name = readText(value, 'nombre')
-
-  if (name.length < CANDIDATE_NAME_MIN_LENGTH) {
-    throw new HttpError(400, `El nombre debe tener al menos ${CANDIDATE_NAME_MIN_LENGTH} caracteres.`)
-  }
-  if (name.length > CANDIDATE_NAME_MAX_LENGTH) {
-    throw new HttpError(400, `El nombre no puede superar ${CANDIDATE_NAME_MAX_LENGTH} caracteres.`)
-  }
-  if (/\s{2,}/.test(name)) {
-    throw new HttpError(400, 'El nombre no puede tener espacios dobles.')
-  }
-  if (!NAME_PATTERN.test(name)) {
-    throw new HttpError(400, 'El nombre solo puede incluir letras, espacios, guiones o apóstrofes.')
-  }
-  return name
+function normalizeMultilineText(value) {
+  if (typeof value !== 'string') return ''
+  return value.replace(/\r\n/g, '\n').trim()
 }
 
-export function validateJobTitle(value) {
-  const title = readText(value, 'cargo')
-
-  if (title.length < JOB_TITLE_MIN_LENGTH) {
-    throw new HttpError(400, `El cargo debe tener al menos ${JOB_TITLE_MIN_LENGTH} caracteres.`)
-  }
-  if (title.length > JOB_TITLE_MAX_LENGTH) {
-    throw new HttpError(400, `El cargo no puede superar ${JOB_TITLE_MAX_LENGTH} caracteres.`)
-  }
-  if (!/^\p{L}/u.test(title)) {
-    throw new HttpError(400, 'El cargo debe comenzar con una letra.')
-  }
-  if (/\s{2,}/.test(title)) {
-    throw new HttpError(400, 'El cargo no puede tener espacios dobles.')
-  }
-  if (!JOB_TITLE_ALLOWED_CHARS.test(title)) {
+export function validateCandidateName(raw) {
+  const value = normalizeText(raw)
+  if (!value) throw new HttpError(400, 'El nombre del candidato es obligatorio.')
+  if (value.length < CANDIDATE_NAME_MIN || value.length > CANDIDATE_NAME_MAX) {
     throw new HttpError(
       400,
-      "El cargo solo puede incluir letras, números, espacios y los signos . , ' ( ) / & + -",
+      `El nombre del candidato debe tener entre ${CANDIDATE_NAME_MIN} y ${CANDIDATE_NAME_MAX} caracteres.`,
     )
   }
-  return title
+  if (!NAME_PATTERN.test(value)) {
+    throw new HttpError(400, 'El nombre del candidato contiene caracteres no permitidos.')
+  }
+  return value
 }
 
-export function validateJobFamilyName(value) {
-  const family = readText(value, 'familia de cargo')
-  if (family.length > 120) {
+export function validateJobFamilyName(raw) {
+  const value = normalizeText(raw)
+  if (!value) throw new HttpError(400, 'La familia de cargo es obligatoria.')
+  if (value.length < 2 || value.length > JOB_FAMILY_MAX) {
     throw new HttpError(400, 'La familia de cargo no es válida.')
   }
-  return family
+  if (CONTROL_CHARS_PATTERN.test(value)) {
+    throw new HttpError(400, 'La familia de cargo contiene caracteres no permitidos.')
+  }
+  return value
 }
 
-function readBoundedText(value, label, min, max) {
-  const text = readText(value, label)
-  if (text.length < min) {
-    throw new HttpError(400, `El campo ${label} debe tener al menos ${min} caracteres.`)
+export function validateJobTitle(raw) {
+  const value = normalizeText(raw)
+  if (!value) throw new HttpError(400, 'El nombre del cargo es obligatorio.')
+  if (value.length < JOB_TITLE_MIN || value.length > JOB_TITLE_MAX) {
+    throw new HttpError(
+      400,
+      `El nombre del cargo debe tener entre ${JOB_TITLE_MIN} y ${JOB_TITLE_MAX} caracteres.`,
+    )
   }
-  if (text.length > max) {
-    throw new HttpError(400, `El campo ${label} no puede superar ${max} caracteres.`)
+  if (!JOB_TITLE_PATTERN.test(value)) {
+    throw new HttpError(400, 'El nombre del cargo contiene caracteres no permitidos.')
   }
-  return text
-}
-
-function validateIsoDate(value, label) {
-  const raw = readText(value, label)
-  if (!ISO_DATE_PATTERN.test(raw) || Number.isNaN(Date.parse(`${raw}T00:00:00Z`))) {
-    throw new HttpError(400, `La fecha en ${label} no tiene un formato válido (AAAA-MM-DD).`)
-  }
-  return raw
+  return value
 }
 
 export function validateOfferPayload(body) {
   const cargo = validateJobTitle(body.cargo)
-  const familiaCargo = validateJobFamilyName(body.familiaCargo)
-  const ubicacion = readBoundedText(body.ubicacion, 'ubicación', 2, 120)
-  const modalidad = readText(body.modalidad, 'modalidad')
+  const familia_cargo = validateJobFamilyName(body.familiaCargo)
 
-  if (!OFFER_MODALITIES.includes(modalidad)) {
-    throw new HttpError(400, 'La modalidad seleccionada no es válida.')
+  const ubicacion = normalizeText(body.ubicacion)
+  if (!ubicacion || ubicacion.length < 2 || ubicacion.length > 120 || CONTROL_CHARS_PATTERN.test(ubicacion)) {
+    throw new HttpError(400, 'La ubicación de la oferta es obligatoria y debe tener entre 2 y 120 caracteres.')
   }
 
-  const fechaPublicacion = validateIsoDate(body.fechaPublicacion, 'fecha de publicación')
-  const fechaCierre = validateIsoDate(body.fechaCierre, 'fecha de cierre')
+  const modalidad = normalizeText(body.modalidad)
+  if (!ALLOWED_MODALITIES.includes(modalidad)) {
+    throw new HttpError(400, 'La modalidad de trabajo no es válida.')
+  }
 
-  if (fechaCierre < fechaPublicacion) {
+  const fecha_publicacion = normalizeText(body.fechaPublicacion)
+  if (!DATE_PATTERN.test(fecha_publicacion)) {
+    throw new HttpError(400, 'La fecha de publicación debe tener formato YYYY-MM-DD.')
+  }
+
+  const fecha_cierre_raw = normalizeText(body.fechaCierre)
+  if (fecha_cierre_raw && !DATE_PATTERN.test(fecha_cierre_raw)) {
+    throw new HttpError(400, 'La fecha de cierre debe tener formato YYYY-MM-DD.')
+  }
+  if (fecha_cierre_raw && fecha_cierre_raw < fecha_publicacion) {
     throw new HttpError(400, 'La fecha de cierre no puede ser anterior a la fecha de publicación.')
   }
 
-  const vacantesNum = Number(body.vacantes)
-  if (!Number.isInteger(vacantesNum) || vacantesNum < 1 || vacantesNum > 99) {
-    throw new HttpError(400, 'Las vacantes deben ser un número entero entre 1 y 99.')
+  const vacantes = Number(body.vacantes ?? 1)
+  if (!Number.isInteger(vacantes) || vacantes < 1 || vacantes > 500) {
+    throw new HttpError(400, 'El número de vacantes debe ser un entero entre 1 y 500.')
   }
 
-  const requisitos = readBoundedText(body.requisitos, 'requisitos', 10, 3000)
-  const funciones = readBoundedText(body.funciones, 'funciones', 10, 3000)
-  const beneficios = readBoundedText(body.beneficios, 'beneficios', 5, 2000)
-  const rangoSalarial = readBoundedText(body.rangoSalarial, 'rango salarial', 3, 120)
+  const requisitos = normalizeMultilineText(body.requisitos)
+  if (!requisitos || requisitos.length < 10 || requisitos.length > 5000 || CONTROL_CHARS_PATTERN.test(requisitos)) {
+    throw new HttpError(400, 'Los requisitos son obligatorios (entre 10 y 5000 caracteres).')
+  }
 
-  const estado = body.estado ? readText(body.estado, 'estado') : 'Borrador'
-  if (!OFFER_STATUSES.includes(estado)) {
+  const funciones = normalizeMultilineText(body.funciones)
+  if (!funciones || funciones.length < 10 || funciones.length > 5000 || CONTROL_CHARS_PATTERN.test(funciones)) {
+    throw new HttpError(400, 'Las funciones principales son obligatorias (entre 10 y 5000 caracteres).')
+  }
+
+  const beneficios = normalizeMultilineText(body.beneficios)
+  if (beneficios.length > 4000 || CONTROL_CHARS_PATTERN.test(beneficios)) {
+    throw new HttpError(400, 'Los beneficios superan el límite permitido o contienen caracteres inválidos.')
+  }
+
+  const rango_salarial = normalizeText(body.rangoSalarial)
+  if (rango_salarial.length > 120 || CONTROL_CHARS_PATTERN.test(rango_salarial)) {
+    throw new HttpError(400, 'El rango salarial no es válido.')
+  }
+
+  const estado = body.estado ? normalizeText(body.estado) : 'Borrador'
+  if (!ALLOWED_OFFER_STATUSES.includes(estado)) {
     throw new HttpError(400, 'El estado de la oferta no es válido.')
   }
 
-  let motivoCierre = null
-  if (estado === 'Cerrada por cupos' || estado === 'Cerrada administrativamente') {
-    motivoCierre = readBoundedText(body.motivoCierre, 'motivo de cierre', 5, 300)
-  } else if (typeof body.motivoCierre === 'string' && body.motivoCierre.trim()) {
-    motivoCierre = body.motivoCierre.trim().slice(0, 300)
+  const motivo_cierre = normalizeText(body.motivoCierre)
+  if (estado === 'Cerrada' && (!motivo_cierre || motivo_cierre.length < 3 || motivo_cierre.length > 300)) {
+    throw new HttpError(400, 'Debes indicar un motivo de cierre de entre 3 y 300 caracteres.')
   }
 
   return {
     cargo,
-    familia_cargo: familiaCargo,
+    familia_cargo,
     ubicacion,
     modalidad,
-    fecha_publicacion: fechaPublicacion,
-    fecha_cierre: fechaCierre,
-    vacantes: vacantesNum,
+    fecha_publicacion,
+    fecha_cierre: fecha_cierre_raw || null,
+    vacantes,
     requisitos,
     funciones,
-    beneficios,
-    rango_salarial: rangoSalarial,
+    beneficios: beneficios || null,
+    rango_salarial: rango_salarial || null,
     estado,
-    motivo_cierre: motivoCierre,
+    motivo_cierre: estado === 'Cerrada' ? motivo_cierre : null,
   }
 }
 
 export function validateOfferStatusChange(body) {
-  const estado = readText(body?.estado, 'estado')
-  if (!OFFER_STATUSES.includes(estado)) {
-    throw new HttpError(400, 'El estado de la oferta no es válido.')
+  const estado = normalizeText(body?.estado)
+  if (!ALLOWED_OFFER_STATUSES.includes(estado)) {
+    throw new HttpError(400, 'El estado solicitado para la oferta no es válido.')
   }
 
-  let motivoCierre = null
-  if (estado === 'Cerrada por cupos' || estado === 'Cerrada administrativamente') {
-    motivoCierre = readBoundedText(body?.motivoCierre, 'motivo de cierre', 5, 300)
+  const motivo_cierre = normalizeText(body?.motivoCierre)
+  if (estado === 'Cerrada' && (!motivo_cierre || motivo_cierre.length < 3 || motivo_cierre.length > 300)) {
+    throw new HttpError(400, 'Para cerrar una oferta debes registrar un motivo (entre 3 y 300 caracteres).')
   }
 
-  return { estado, motivo_cierre: motivoCierre }
+  return {
+    estado,
+    motivo_cierre: estado === 'Cerrada' ? motivo_cierre : null,
+  }
+}
+
+export function validateRubroPayload(body) {
+  const nombre = validateJobFamilyName(body?.nombre)
+  const descripcion = normalizeMultilineText(body?.descripcion)
+  if (descripcion.length > 1000 || CONTROL_CHARS_PATTERN.test(descripcion)) {
+    throw new HttpError(400, 'La descripción del rubro no puede superar los 1000 caracteres.')
+  }
+  const activa = body?.activa === undefined ? true : Boolean(body.activa)
+
+  return {
+    nombre,
+    descripcion: descripcion || null,
+    activa,
+  }
+}
+
+export function validateCatalogCargoPayload(body) {
+  const nombre = validateJobTitle(body?.nombre)
+  const familia_cargo = validateJobFamilyName(body?.familiaCargo)
+  const descripcion_resumen = normalizeMultilineText(body?.descripcionResumen)
+  if (descripcion_resumen.length > 2000 || CONTROL_CHARS_PATTERN.test(descripcion_resumen)) {
+    throw new HttpError(400, 'La descripción del cargo no puede superar los 2000 caracteres.')
+  }
+  const activo = body?.activo === undefined ? true : Boolean(body.activo)
+
+  return {
+    nombre,
+    familia_cargo,
+    descripcion_resumen: descripcion_resumen || null,
+    activo,
+  }
 }

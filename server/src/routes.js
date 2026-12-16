@@ -10,10 +10,12 @@ import { createRateLimiter } from './rateLimit.js'
 import { supabase } from './supabase.js'
 import {
   validateCandidateName,
+  validateCatalogCargoPayload,
   validateJobFamilyName,
   validateJobTitle,
   validateOfferPayload,
   validateOfferStatusChange,
+  validateRubroPayload,
 } from './validation.js'
 
 const MAX_CV_BYTES = 10 * 1024 * 1024
@@ -48,6 +50,10 @@ const uploadCv = multer({
 const uploadExpediente = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_EXPEDIENTE_BYTES, files: 1, fields: 4 },
+})
+const uploadCatalogDoc = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_EXPEDIENTE_BYTES, files: 1, fields: 2 },
 })
 const submitLimiter = createRateLimiter({
   windowMs: 60 * 60 * 1000,
@@ -109,15 +115,27 @@ function validateUploadedDocument(file, acceptedTypes, label, formatHelp) {
   }
 }
 
-async function assertJobFamilyExists(jobFamily) {
-  const { data, error } = await supabase
+async function assertJobFamilyExists(jobFamily, { requireActive = false } = {}) {
+  let query = supabase
     .from('familias_cargo')
-    .select('nombre')
+    .select('nombre,activa')
     .eq('nombre', jobFamily)
-    .maybeSingle()
+
+  if (requireActive) {
+    query = query.eq('activa', true)
+  }
+
+  const { data, error } = await query.maybeSingle()
 
   if (error) throw error
-  if (!data) throw new HttpError(400, 'La familia de cargo no es válida.')
+  if (!data) {
+    throw new HttpError(
+      400,
+      requireActive
+        ? 'La familia o rubro de cargo no existe o está inactiva.'
+        : 'La familia de cargo no es válida.',
+    )
+  }
 }
 
 async function removeStorageObject(bucket, objectPath) {
@@ -149,8 +167,70 @@ function mapOffer(row) {
   }
 }
 
+function mapCatalogCargo(row) {
+  return {
+    id: row.id,
+    nombre: row.nombre,
+    familiaCargo: row.familia_cargo,
+    descripcionResumen: row.descripcion_resumen ?? '',
+    activo: Boolean(row.activo),
+    descripcionDoc: row.descripcion_doc_path
+      ? {
+          nombreArchivo: row.descripcion_doc_nombre || 'descripcion-cargo.pdf',
+          mimeType: row.descripcion_doc_mime,
+          sizeBytes: row.descripcion_doc_size,
+        }
+      : null,
+    pautaDoc: row.pauta_doc_path
+      ? {
+          nombreArchivo: row.pauta_doc_nombre || 'pauta-entrevista.pdf',
+          mimeType: row.pauta_doc_mime,
+          sizeBytes: row.pauta_doc_size,
+        }
+      : null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
 router.get('/health', (_request, response) => {
   response.status(200).json({ status: 'ok' })
+})
+
+// Público: catálogo activo de rubros/familias y cargos habilitados para postulación.
+router.get('/catalogo/publico', async (_request, response, next) => {
+  try {
+    const [{ data: rubros, error: rubrosError }, { data: cargos, error: cargosError }] =
+      await Promise.all([
+        supabase
+          .from('familias_cargo')
+          .select('nombre,descripcion')
+          .eq('activa', true)
+          .order('nombre', { ascending: true }),
+        supabase
+          .from('catalogo_cargos')
+          .select('id,nombre,familia_cargo')
+          .eq('activo', true)
+          .order('nombre', { ascending: true }),
+      ])
+
+    if (rubrosError) throw rubrosError
+    if (cargosError) throw cargosError
+
+    response.json({
+      rubros: (rubros ?? []).map((r) => ({
+        nombre: r.nombre,
+        descripcion: r.descripcion ?? '',
+      })),
+      cargos: (cargos ?? []).map((c) => ({
+        id: c.id,
+        nombre: c.nombre,
+        familiaCargo: c.familia_cargo,
+      })),
+    })
+  } catch (error) {
+    next(error)
+  }
 })
 
 // Público: listado de ofertas publicadas (con búsqueda y filtros opcionales).
@@ -247,7 +327,7 @@ router.post(
         jobTitle = oferta.cargo
         jobFamily = oferta.familia_cargo
       } else {
-        await assertJobFamilyExists(jobFamily)
+        await assertJobFamilyExists(jobFamily, { requireActive: true })
       }
 
       const requestId = randomUUID()
@@ -299,6 +379,342 @@ router.use('/auth', authRouter)
 // TODO(daniel): Aplicar middleware granular de permisos por rol (admin, analista, evaluador, jefatura) y sesión simulada Entra ID.
 router.use(requireAuth)
 
+// ───────────────────────────────────────────────────────────────────────────
+// Gestión administrativa de Rubros / Familias de cargo (v3)
+// ───────────────────────────────────────────────────────────────────────────
+router.get('/admin/rubros', async (_request, response, next) => {
+  try {
+    const { data, error } = await supabase
+      .from('familias_cargo')
+      .select('nombre,descripcion,activa,created_at,updated_at')
+      .order('nombre', { ascending: true })
+
+    if (error) throw error
+    response.json(
+      (data ?? []).map((row) => ({
+        nombre: row.nombre,
+        descripcion: row.descripcion ?? '',
+        activa: Boolean(row.activa),
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      })),
+    )
+  } catch (error) {
+    next(error)
+  }
+})
+
+router.post('/admin/rubros', async (request, response, next) => {
+  try {
+    const payload = validateRubroPayload(request.body ?? {})
+
+    const { data: existing, error: checkError } = await supabase
+      .from('familias_cargo')
+      .select('nombre')
+      .ilike('nombre', payload.nombre)
+      .maybeSingle()
+
+    if (checkError) throw checkError
+    if (existing) {
+      throw new HttpError(409, `Ya existe un rubro registrado con el nombre "${existing.nombre}".`)
+    }
+
+    const { data, error } = await supabase
+      .from('familias_cargo')
+      .insert(payload)
+      .select('nombre,descripcion,activa,created_at,updated_at')
+      .single()
+
+    if (error) throw error
+    response.status(201).json({
+      nombre: data.nombre,
+      descripcion: data.descripcion ?? '',
+      activa: Boolean(data.activa),
+      createdAt: data.created_at,
+      updatedAt: data.updated_at,
+    })
+  } catch (error) {
+    next(error)
+  }
+})
+
+router.put('/admin/rubros/:nombre', async (request, response, next) => {
+  try {
+    const currentName = validateJobFamilyName(decodeURIComponent(request.params.nombre))
+    const payload = validateRubroPayload(request.body ?? {})
+
+    const { data: existing, error: checkError } = await supabase
+      .from('familias_cargo')
+      .select('nombre')
+      .eq('nombre', currentName)
+      .maybeSingle()
+
+    if (checkError) throw checkError
+    if (!existing) {
+      throw new HttpError(404, 'No se encontró el rubro especificado.')
+    }
+
+    if (currentName !== payload.nombre) {
+      const { data: conflict } = await supabase
+        .from('familias_cargo')
+        .select('nombre')
+        .ilike('nombre', payload.nombre)
+        .maybeSingle()
+
+      if (conflict) {
+        throw new HttpError(409, `Ya existe otro rubro con el nombre "${conflict.nombre}".`)
+      }
+    }
+
+    const { data, error } = await supabase
+      .from('familias_cargo')
+      .update({
+        nombre: payload.nombre,
+        descripcion: payload.descripcion,
+        activa: payload.activa,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('nombre', currentName)
+      .select('nombre,descripcion,activa,created_at,updated_at')
+      .single()
+
+    if (error) throw error
+    response.json({
+      nombre: data.nombre,
+      descripcion: data.descripcion ?? '',
+      activa: Boolean(data.activa),
+      createdAt: data.created_at,
+      updatedAt: data.updated_at,
+    })
+  } catch (error) {
+    next(error)
+  }
+})
+
+// ───────────────────────────────────────────────────────────────────────────
+// Gestión administrativa de Catálogo de Cargos y Documentación asociada (v3)
+// ───────────────────────────────────────────────────────────────────────────
+router.get('/admin/catalogo-cargos', async (_request, response, next) => {
+  try {
+    const { data, error } = await supabase
+      .from('catalogo_cargos')
+      .select('*')
+      .order('familia_cargo', { ascending: true })
+      .order('nombre', { ascending: true })
+
+    if (error) throw error
+    response.json((data ?? []).map(mapCatalogCargo))
+  } catch (error) {
+    next(error)
+  }
+})
+
+router.post('/admin/catalogo-cargos', async (request, response, next) => {
+  try {
+    const payload = validateCatalogCargoPayload(request.body ?? {})
+    await assertJobFamilyExists(payload.familia_cargo)
+
+    const { data: duplicate } = await supabase
+      .from('catalogo_cargos')
+      .select('id')
+      .ilike('nombre', payload.nombre)
+      .maybeSingle()
+
+    if (duplicate) {
+      throw new HttpError(409, `Ya existe un cargo registrado con el nombre "${payload.nombre}".`)
+    }
+
+    const { data, error } = await supabase
+      .from('catalogo_cargos')
+      .insert({
+        ...payload,
+        creado_por: request.user.id,
+      })
+      .select('*')
+      .single()
+
+    if (error) throw error
+    response.status(201).json(mapCatalogCargo(data))
+  } catch (error) {
+    next(error)
+  }
+})
+
+router.put('/admin/catalogo-cargos/:id', async (request, response, next) => {
+  try {
+    assertUuid(request.params.id)
+    const payload = validateCatalogCargoPayload(request.body ?? {})
+    await assertJobFamilyExists(payload.familia_cargo)
+
+    const { data: duplicate } = await supabase
+      .from('catalogo_cargos')
+      .select('id')
+      .ilike('nombre', payload.nombre)
+      .neq('id', request.params.id)
+      .maybeSingle()
+
+    if (duplicate) {
+      throw new HttpError(409, `Ya existe otro cargo registrado con el nombre "${payload.nombre}".`)
+    }
+
+    const { data, error } = await supabase
+      .from('catalogo_cargos')
+      .update({
+        ...payload,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', request.params.id)
+      .select('*')
+      .maybeSingle()
+
+    if (error) throw error
+    if (!data) {
+      throw new HttpError(404, 'No se encontró el cargo indicado en el catálogo.')
+    }
+
+    response.json(mapCatalogCargo(data))
+  } catch (error) {
+    next(error)
+  }
+})
+
+router.post(
+  '/admin/catalogo-cargos/:id/documentos',
+  uploadCatalogDoc.single('archivo'),
+  async (request, response, next) => {
+    let storagePath
+    try {
+      assertUuid(request.params.id)
+      const tipoDoc = typeof request.body?.tipoDocumento === 'string'
+        ? request.body.tipoDocumento.trim()
+        : ''
+
+      if (tipoDoc !== 'descripcion_cargo' && tipoDoc !== 'pauta_entrevista') {
+        throw new HttpError(
+          400,
+          'El tipo de documento debe ser descripcion_cargo o pauta_entrevista.',
+        )
+      }
+
+      validateUploadedDocument(
+        request.file,
+        ACCEPTED_REPORT_TYPES,
+        tipoDoc === 'descripcion_cargo' ? 'descripción de cargo' : 'pauta de entrevista',
+        'PDF, DOC o DOCX',
+      )
+
+      const { data: currentCargo, error: fetchError } = await supabase
+        .from('catalogo_cargos')
+        .select('*')
+        .eq('id', request.params.id)
+        .maybeSingle()
+
+      if (fetchError) throw fetchError
+      if (!currentCargo) {
+        throw new HttpError(404, 'No se encontró el cargo indicado en el catálogo.')
+      }
+
+      const safeFileName = sanitizedFilename(request.file.originalname, tipoDoc)
+      storagePath = `${request.params.id}/${tipoDoc}-${Date.now()}-${safeFileName}`
+
+      const { error: uploadError } = await supabase.storage
+        .from(config.catalogBucket)
+        .upload(storagePath, request.file.buffer, {
+          contentType: request.file.mimetype,
+          upsert: false,
+        })
+      if (uploadError) throw uploadError
+
+      const previousPath =
+        tipoDoc === 'descripcion_cargo'
+          ? currentCargo.descripcion_doc_path
+          : currentCargo.pauta_doc_path
+
+      const patch =
+        tipoDoc === 'descripcion_cargo'
+          ? {
+              descripcion_doc_path: storagePath,
+              descripcion_doc_nombre: safeFileName,
+              descripcion_doc_mime: request.file.mimetype,
+              descripcion_doc_size: request.file.size,
+              updated_at: new Date().toISOString(),
+            }
+          : {
+              pauta_doc_path: storagePath,
+              pauta_doc_nombre: safeFileName,
+              pauta_doc_mime: request.file.mimetype,
+              pauta_doc_size: request.file.size,
+              updated_at: new Date().toISOString(),
+            }
+
+      const { data: updated, error: updateError } = await supabase
+        .from('catalogo_cargos')
+        .update(patch)
+        .eq('id', request.params.id)
+        .select('*')
+        .single()
+
+      if (updateError) throw updateError
+
+      if (previousPath) {
+        await removeStorageObject(config.catalogBucket, previousPath)
+      }
+
+      response.json(mapCatalogCargo(updated))
+    } catch (error) {
+      if (storagePath) await removeStorageObject(config.catalogBucket, storagePath)
+      next(error)
+    }
+  },
+)
+
+router.get('/admin/catalogo-cargos/:id/documentos/:tipo/descarga', async (request, response, next) => {
+  try {
+    assertUuid(request.params.id)
+    const tipoDoc = request.params.tipo
+    if (tipoDoc !== 'descripcion_cargo' && tipoDoc !== 'pauta_entrevista') {
+      throw new HttpError(400, 'Tipo de documento no válido.')
+    }
+
+    const { data: cargo, error } = await supabase
+      .from('catalogo_cargos')
+      .select(
+        'descripcion_doc_path,descripcion_doc_nombre,pauta_doc_path,pauta_doc_nombre',
+      )
+      .eq('id', request.params.id)
+      .maybeSingle()
+
+    if (error) throw error
+    if (!cargo) {
+      throw new HttpError(404, 'No se encontró el cargo indicado.')
+    }
+
+    const objectPath =
+      tipoDoc === 'descripcion_cargo' ? cargo.descripcion_doc_path : cargo.pauta_doc_path
+    const fileName =
+      tipoDoc === 'descripcion_cargo' ? cargo.descripcion_doc_nombre : cargo.pauta_doc_nombre
+
+    if (!objectPath) {
+      throw new HttpError(404, 'Este cargo aún no tiene ese documento adjunto.')
+    }
+
+    const { data: signed, error: signError } = await supabase.storage
+      .from(config.catalogBucket)
+      .createSignedUrl(objectPath, SIGNED_URL_SECONDS, {
+        download: fileName || true,
+      })
+
+    if (signError) throw signError
+    response.json({
+      signedUrl: signed.signedUrl,
+      expiresInSeconds: SIGNED_URL_SECONDS,
+      fileName: fileName || 'documento',
+    })
+  } catch (error) {
+    next(error)
+  }
+})
+
 // Gestión interna de ofertas (personal autorizado)
 router.get('/admin/ofertas', async (_request, response, next) => {
   try {
@@ -318,7 +734,7 @@ router.get('/admin/ofertas', async (_request, response, next) => {
 router.post('/admin/ofertas', async (request, response, next) => {
   try {
     const payload = validateOfferPayload(request.body ?? {})
-    await assertJobFamilyExists(payload.familia_cargo)
+    await assertJobFamilyExists(payload.familia_cargo, { requireActive: true })
 
     const { data, error } = await supabase
       .from('ofertas')

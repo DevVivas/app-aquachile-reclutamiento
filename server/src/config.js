@@ -26,6 +26,7 @@ export const config = {
   cvBucket: process.env.CV_BUCKET?.trim() || 'cvs',
   templatesBucket: process.env.TEMPLATES_BUCKET?.trim() || 'plantillas',
   expedientesBucket: process.env.EXPEDIENTES_BUCKET?.trim() || 'expedientes',
+  catalogBucket: process.env.CATALOG_BUCKET?.trim() || 'catalogo-cargos',
   staticDir: process.env.STATIC_DIR?.trim() || '',
   trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
   cookieSecure: process.env.COOKIE_SECURE
