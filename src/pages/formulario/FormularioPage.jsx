@@ -1,8 +1,11 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import FormAlert from './components/FormAlert.jsx'
 import FormField from './components/FormField.jsx'
 import ValidatedTextInput from './components/ValidatedTextInput.jsx'
 import { JOB_FAMILIES } from '@/constants/jobFamilies.js'
+import { ROUTES } from '@/constants/routes.js'
+import { getPublicOfferById } from '@/services/ofertasService.js'
 import {
   CANDIDATE_NAME_MAX_LENGTH,
   CANDIDATE_NAME_MIN_LENGTH,
@@ -14,6 +17,41 @@ import {
 import { useEvaluacionForm } from './hooks/useEvaluacionForm.js'
 
 export default function FormularioPage() {
+  const [searchParams] = useSearchParams()
+  const ofertaIdParam = searchParams.get('oferta')?.trim() || ''
+
+  const [linkedOffer, setLinkedOffer] = useState(null)
+  const [offerLoading, setOfferLoading] = useState(Boolean(ofertaIdParam))
+  const [offerError, setOfferError] = useState('')
+
+  useEffect(() => {
+    if (!ofertaIdParam) {
+      setLinkedOffer(null)
+      setOfferLoading(false)
+      setOfferError('')
+      return
+    }
+
+    const controller = new AbortController()
+    setOfferLoading(true)
+    setOfferError('')
+
+    getPublicOfferById(ofertaIdParam, { signal: controller.signal })
+      .then((offer) => {
+        setLinkedOffer(offer)
+      })
+      .catch((err) => {
+        if (err.name === 'AbortError') return
+        setLinkedOffer(null)
+        setOfferError(err.message || 'No fue posible cargar la oferta seleccionada.')
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setOfferLoading(false)
+      })
+
+    return () => controller.abort()
+  }, [ofertaIdParam])
+
   const {
     formData,
     loading,
@@ -26,7 +64,7 @@ export default function FormularioPage() {
     handleSubmit,
     closeSuccess,
     validationErrors,
-  } = useEvaluacionForm()
+  } = useEvaluacionForm(linkedOffer)
   const successDialogRef = useRef(null)
 
   useEffect(() => {
@@ -39,11 +77,20 @@ export default function FormularioPage() {
     <div className="formulario-background flex min-h-screen flex-col text-slate-900">
       <img src="/barra.png" alt="" aria-hidden="true" className="block h-auto w-full" />
       <main className="relative z-10 mx-auto mt-8 w-full max-w-xl flex-1 px-4 pb-12 sm:mt-12">
+        <div className="mb-4 flex items-center justify-between text-sm">
+          <Link
+            to={linkedOffer ? `/ofertas/${linkedOffer.id}` : ROUTES.HOME}
+            className="font-medium text-[#2E3E48] underline-offset-4 hover:text-[#D94E1F] hover:underline"
+          >
+            ← {linkedOffer ? 'Volver al detalle de la oferta' : 'Ver ofertas laborales'}
+          </Link>
+        </div>
+
         <section className="form-card">
-          <header className="mb-8 flex justify-center">
-            <a
-              href="/"
-              aria-label="AquaChile, ir al inicio"
+          <header className="mb-6 flex flex-col items-center text-center">
+            <Link
+              to={ROUTES.HOME}
+              aria-label="AquaChile, ir al portal de ofertas"
               className="rounded focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-teal-700"
             >
               <img
@@ -51,8 +98,32 @@ export default function FormularioPage() {
                 alt="AquaChile"
                 className="h-auto w-56 sm:w-64"
               />
-            </a>
+            </Link>
+            <h1 className="mt-4 text-xl font-semibold text-[#1A252C]">
+              {linkedOffer ? 'Postulación a oferta laboral' : 'Solicitud de evaluación psicolaboral'}
+            </h1>
           </header>
+
+          {offerLoading && (
+            <p className="mb-4 rounded-md border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
+              Cargando datos de la oferta…
+            </p>
+          )}
+
+          {offerError && <FormAlert type="error">{offerError}</FormAlert>}
+
+          {linkedOffer && !offerLoading && (
+            <div className="mb-6 rounded-md border border-[#D94E1F]/30 bg-[#FDF1EC] p-4 text-sm text-[#1A252C]">
+              <p className="text-xs font-semibold uppercase tracking-wide text-[#C03F14]">
+                Postulando a la vacante
+              </p>
+              <p className="mt-1 text-base font-semibold">{linkedOffer.cargo}</p>
+              <p className="mt-0.5 text-xs text-[#5A6570]">
+                {linkedOffer.familiaCargo} · {linkedOffer.ubicacion} · {linkedOffer.modalidad}
+              </p>
+            </div>
+          )}
+
           {message && <FormAlert type={message.type}>{message.text}</FormAlert>}
 
           <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-6">
@@ -83,12 +154,13 @@ export default function FormularioPage() {
                 id="jobFamily"
                 name="jobFamily"
                 required
+                disabled={Boolean(linkedOffer)}
                 value={formData.jobFamily}
                 onChange={handleInputChange}
                 onBlur={handleBlur}
                 aria-invalid={Boolean(validationErrors.jobFamily)}
                 aria-describedby={validationErrors.jobFamily ? 'jobFamily-feedback' : undefined}
-                className="form-input"
+                className="form-input disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-600"
               >
                 <option value="" disabled>
                   Selecciona una familia
@@ -109,6 +181,7 @@ export default function FormularioPage() {
               value={formData.jobTitle}
               minLength={JOB_TITLE_MIN_LENGTH}
               maxLength={JOB_TITLE_MAX_LENGTH}
+              readOnly={Boolean(linkedOffer)}
               isValid={
                 formData.jobTitle.trim().length > 0 &&
                 !validateJobTitle(formData.jobTitle)
@@ -149,10 +222,14 @@ export default function FormularioPage() {
 
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || offerLoading || Boolean(offerError)}
               className="ui-button-primary mt-2 w-full px-4 py-3.5 text-base"
             >
-              {loading ? 'Enviando solicitud…' : 'Iniciar evaluación'}
+              {loading
+                ? 'Enviando solicitud…'
+                : linkedOffer
+                  ? 'Enviar postulación'
+                  : 'Iniciar evaluación'}
             </button>
           </form>
         </section>
@@ -168,8 +245,14 @@ export default function FormularioPage() {
             <path d="m6 12.5 4 4L18.5 8" />
           </svg>
         </div>
-        <h2 id="success-dialog-title">Solicitud enviada</h2>
-        <p>Tu solicitud se ha enviado correctamente.</p>
+        <h2 id="success-dialog-title">
+          {linkedOffer ? 'Postulación enviada' : 'Solicitud enviada'}
+        </h2>
+        <p>
+          {linkedOffer
+            ? `Tu postulación al cargo ${linkedOffer.cargo} se ha registrado correctamente.`
+            : 'Tu solicitud se ha enviado correctamente.'}
+        </p>
         <button
           type="button"
           autoFocus

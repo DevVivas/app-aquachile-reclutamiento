@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { iniciarEvaluacion } from '@/services/evaluacionesService.js'
 import {
   capitalizeJobTitle,
@@ -10,16 +10,28 @@ import {
   validateJobTitle,
 } from '../constants.js'
 
-export function useEvaluacionForm() {
-  const [formData, setFormData] = useState(INITIAL_FORM_STATE)
+export function useEvaluacionForm(linkedOffer = null) {
+  const [formData, setFormData] = useState(() => ({
+    ...INITIAL_FORM_STATE,
+    jobFamily: linkedOffer?.familiaCargo ?? INITIAL_FORM_STATE.jobFamily,
+    jobTitle: linkedOffer?.cargo ?? INITIAL_FORM_STATE.jobTitle,
+  }))
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState(null)
   const [touched, setTouched] = useState({})
   const [submitted, setSubmitted] = useState(false)
   const [success, setSuccess] = useState(false)
-  // Archivo descartado por inválido: solo sirve para mostrar el motivo junto al campo.
   const [rejectedFile, setRejectedFile] = useState(null)
   const fileInputRef = useRef(null)
+
+  useEffect(() => {
+    if (!linkedOffer) return
+    setFormData((prev) => ({
+      ...prev,
+      jobFamily: linkedOffer.familiaCargo,
+      jobTitle: linkedOffer.cargo,
+    }))
+  }, [linkedOffer])
 
   const clearFileInput = () => {
     if (fileInputRef.current) {
@@ -29,6 +41,10 @@ export function useEvaluacionForm() {
 
   const handleInputChange = (e) => {
     const { name, value } = e.target
+    if (linkedOffer && (name === 'jobFamily' || name === 'jobTitle')) {
+      return
+    }
+
     const normalizedValue =
       name === 'candidateName'
         ? capitalizeName(value)
@@ -49,7 +65,6 @@ export function useEvaluacionForm() {
 
     setTouched((prev) => ({ ...prev, cvFile: true }))
 
-    // Un archivo inválido se descarta de inmediato para no enviarlo al servidor.
     if (validateCvFile(file)) {
       setFormData((prev) => ({ ...prev, cvFile: null }))
       clearFileInput()
@@ -81,10 +96,17 @@ export function useEvaluacionForm() {
     setLoading(true)
 
     try {
-      await iniciarEvaluacion(formData)
+      await iniciarEvaluacion({
+        ...formData,
+        ofertaId: linkedOffer?.id ?? null,
+      })
 
       setSuccess(true)
-      setFormData(INITIAL_FORM_STATE)
+      setFormData({
+        ...INITIAL_FORM_STATE,
+        jobFamily: linkedOffer?.familiaCargo ?? INITIAL_FORM_STATE.jobFamily,
+        jobTitle: linkedOffer?.cargo ?? INITIAL_FORM_STATE.jobTitle,
+      })
       setRejectedFile(null)
       setTouched({})
       setSubmitted(false)

@@ -6,15 +6,16 @@ const DEFAULT_ERROR_MESSAGE =
   'No se pudo procesar la solicitud. Intenta nuevamente.'
 
 /**
- * Envía la solicitud de evaluación (datos del candidato + CV) al backend.
- * Lanza un Error con un mensaje legible: el que devuelve la API cuando existe
- * (por ejemplo, archivo inválido o límite de envíos) o uno genérico.
+ * Envía la solicitud de evaluación (datos del candidato + CV + oferta opcional) al backend.
  */
-export async function iniciarEvaluacion({ candidateName, jobFamily, jobTitle, cvFile }) {
+export async function iniciarEvaluacion({ candidateName, jobFamily, jobTitle, cvFile, ofertaId }) {
   const payload = new FormData()
   payload.append('candidateName', candidateName.trim())
   payload.append('jobFamily', jobFamily)
   payload.append('jobTitle', jobTitle.trim())
+  if (ofertaId) {
+    payload.append('ofertaId', ofertaId)
+  }
   payload.append('cv', cvFile)
 
   let response

@@ -12,6 +12,8 @@ import {
   validateCandidateName,
   validateJobFamilyName,
   validateJobTitle,
+  validateOfferPayload,
+  validateOfferStatusChange,
 } from './validation.js'
 
 const MAX_CV_BYTES = 10 * 1024 * 1024
@@ -26,7 +28,7 @@ const ACCEPTED_CV_TYPES = {
 const router = Router()
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: MAX_CV_BYTES, files: 1, fields: 3 },
+  limits: { fileSize: MAX_CV_BYTES, files: 1, fields: 5 },
 })
 const submitLimiter = createRateLimiter({
   windowMs: 60 * 60 * 1000,
@@ -87,8 +89,88 @@ async function removeUploadedCv(cvPath) {
   }
 }
 
+function mapOffer(row) {
+  return {
+    id: row.id,
+    cargo: row.cargo,
+    familiaCargo: row.familia_cargo,
+    ubicacion: row.ubicacion,
+    modalidad: row.modalidad,
+    fechaPublicacion: row.fecha_publicacion,
+    fechaCierre: row.fecha_cierre,
+    vacantes: row.vacantes,
+    requisitos: row.requisitos,
+    funciones: row.funciones,
+    beneficios: row.beneficios,
+    rangoSalarial: row.rango_salarial,
+    estado: row.estado,
+    motivoCierre: row.motivo_cierre ?? null,
+    createdAt: row.created_at,
+  }
+}
+
 router.get('/health', (_request, response) => {
   response.status(200).json({ status: 'ok' })
+})
+
+// Público: listado de ofertas publicadas (con búsqueda y filtros opcionales).
+router.get('/ofertas', async (request, response, next) => {
+  try {
+    let query = supabase
+      .from('ofertas')
+      .select('*')
+      .eq('estado', 'Publicada')
+      .order('fecha_publicacion', { ascending: false })
+      .order('created_at', { ascending: false })
+      .limit(200)
+
+    const { q, familia, ubicacion, modalidad } = request.query
+    if (typeof familia === 'string' && familia.trim()) {
+      query = query.eq('familia_cargo', familia.trim())
+    }
+    if (typeof ubicacion === 'string' && ubicacion.trim()) {
+      query = query.ilike('ubicacion', `%${ubicacion.trim().slice(0, 80)}%`)
+    }
+    if (typeof modalidad === 'string' && modalidad.trim()) {
+      query = query.eq('modalidad', modalidad.trim())
+    }
+    if (typeof q === 'string' && q.trim()) {
+      const term = q.trim().slice(0, 80).replace(/[,%()]/g, '')
+      if (term) {
+        query = query.or(`cargo.ilike.%${term}%,ubicacion.ilike.%${term}%,requisitos.ilike.%${term}%`)
+      }
+    }
+
+    const { data, error } = await query
+    if (error) throw error
+
+    response.json((data ?? []).map(mapOffer))
+  } catch (error) {
+    next(error)
+  }
+})
+
+// Público: detalle completo de una oferta publicada.
+router.get('/ofertas/:id', async (request, response, next) => {
+  try {
+    assertUuid(request.params.id)
+
+    const { data, error } = await supabase
+      .from('ofertas')
+      .select('*')
+      .eq('id', request.params.id)
+      .eq('estado', 'Publicada')
+      .maybeSingle()
+
+    if (error) throw error
+    if (!data) {
+      throw new HttpError(404, 'La oferta solicitada no existe o ya no está publicada.')
+    }
+
+    response.json(mapOffer(data))
+  } catch (error) {
+    next(error)
+  }
 })
 
 // Público: formulario de solicitud (con límite de frecuencia por IP).
@@ -102,10 +184,32 @@ router.post(
     try {
       const body = request.body ?? {}
       const candidateName = validateCandidateName(body.candidateName)
-      const jobFamily = validateJobFamilyName(body.jobFamily)
-      const jobTitle = validateJobTitle(body.jobTitle)
+      let jobFamily = validateJobFamilyName(body.jobFamily)
+      let jobTitle = validateJobTitle(body.jobTitle)
       validateCv(request.file)
-      await assertJobFamilyExists(jobFamily)
+
+      let ofertaId = null
+      if (typeof body.ofertaId === 'string' && body.ofertaId.trim()) {
+        assertUuid(body.ofertaId.trim())
+        ofertaId = body.ofertaId.trim()
+
+        const { data: oferta, error: offerError } = await supabase
+          .from('ofertas')
+          .select('id,cargo,familia_cargo,estado')
+          .eq('id', ofertaId)
+          .maybeSingle()
+
+        if (offerError) throw offerError
+        if (!oferta || oferta.estado !== 'Publicada') {
+          throw new HttpError(400, 'La oferta asociada no está disponible para postulación.')
+        }
+
+        // Asegura coherencia exacta con la oferta publicada.
+        jobTitle = oferta.cargo
+        jobFamily = oferta.familia_cargo
+      } else {
+        await assertJobFamilyExists(jobFamily)
+      }
 
       // 1) Sube el CV; 2) crea candidato + solicitud + documento en una sola transacción.
       const requestId = randomUUID()
@@ -127,8 +231,11 @@ router.post(
         p_cv_path: cvPath,
         p_cv_mime: request.file.mimetype,
         p_cv_size: request.file.size,
+        p_oferta_id: ofertaId,
       })
       if (createError) throw createError
+
+      // TODO(daniel): Enviar correo de confirmación con Resend al postulante y analista.
 
       response.status(201).json({ id: requestId })
     } catch (error) {
@@ -141,13 +248,105 @@ router.post(
 router.use('/auth', authRouter)
 
 // Desde aquí, todo requiere sesión y un perfil autorizado.
+// TODO(daniel): Aplicar middleware granular de permisos por rol (admin, analista, evaluador, jefatura).
 router.use(requireAuth)
+
+// Gestión interna de ofertas (personal autorizado)
+router.get('/admin/ofertas', async (_request, response, next) => {
+  try {
+    const { data, error } = await supabase
+      .from('ofertas')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(300)
+
+    if (error) throw error
+    response.json((data ?? []).map(mapOffer))
+  } catch (error) {
+    next(error)
+  }
+})
+
+router.post('/admin/ofertas', async (request, response, next) => {
+  try {
+    const payload = validateOfferPayload(request.body ?? {})
+    await assertJobFamilyExists(payload.familia_cargo)
+
+    const { data, error } = await supabase
+      .from('ofertas')
+      .insert({
+        ...payload,
+        creado_por: request.user.id,
+      })
+      .select('*')
+      .single()
+
+    if (error) throw error
+    response.status(201).json(mapOffer(data))
+  } catch (error) {
+    next(error)
+  }
+})
+
+router.put('/admin/ofertas/:id', async (request, response, next) => {
+  try {
+    assertUuid(request.params.id)
+    const payload = validateOfferPayload(request.body ?? {})
+    await assertJobFamilyExists(payload.familia_cargo)
+
+    const { data, error } = await supabase
+      .from('ofertas')
+      .update({
+        ...payload,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', request.params.id)
+      .select('*')
+      .maybeSingle()
+
+    if (error) throw error
+    if (!data) {
+      throw new HttpError(404, 'No se encontró la oferta solicitada.')
+    }
+
+    response.json(mapOffer(data))
+  } catch (error) {
+    next(error)
+  }
+})
+
+router.patch('/admin/ofertas/:id/estado', async (request, response, next) => {
+  try {
+    assertUuid(request.params.id)
+    const { estado, motivo_cierre } = validateOfferStatusChange(request.body ?? {})
+
+    const { data, error } = await supabase
+      .from('ofertas')
+      .update({
+        estado,
+        motivo_cierre,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', request.params.id)
+      .select('*')
+      .maybeSingle()
+
+    if (error) throw error
+    if (!data) {
+      throw new HttpError(404, 'No se encontró la oferta solicitada.')
+    }
+
+    response.json(mapOffer(data))
+  } catch (error) {
+    next(error)
+  }
+})
 
 router.get('/solicitudes', async (_request, response, next) => {
   try {
     const { data, error } = await supabase
       .from('solicitudes')
-      .select('id,candidato_id,cargo,familia_cargo,estado,created_at,responsable:profiles(nombre)')
+      .select('id,candidato_id,oferta_id,cargo,familia_cargo,estado,created_at,responsable:profiles(nombre)')
       .order('created_at', { ascending: false })
       .limit(500)
 
@@ -156,6 +355,7 @@ router.get('/solicitudes', async (_request, response, next) => {
     response.json(data.map((solicitud) => ({
       id: solicitud.id,
       candidateId: solicitud.candidato_id,
+      offerId: solicitud.oferta_id ?? null,
       jobTitle: solicitud.cargo,
       jobFamily: solicitud.familia_cargo,
       owner: solicitud.responsable?.nombre ?? null,

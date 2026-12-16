@@ -3,22 +3,28 @@ import AuthProvider from '@/auth/AuthProvider.jsx'
 import RequireAuth from '@/auth/RequireAuth.jsx'
 import { ROUTES } from '@/constants/routes.js'
 import AdminLayout from '@/layouts/AdminLayout.jsx'
-import FormularioPage from '@/pages/formulario/FormularioPage.jsx'
 import DashboardPage from '@/pages/dashboard/DashboardPage.jsx'
+import FormularioPage from '@/pages/formulario/FormularioPage.jsx'
 import LoginPage from '@/pages/login/LoginPage.jsx'
+import GestionOfertasPage from '@/pages/ofertas-admin/GestionOfertasPage.jsx'
+import DetalleOfertaPage from '@/pages/portal/DetalleOfertaPage.jsx'
+import PortalOfertasPage from '@/pages/portal/PortalOfertasPage.jsx'
 
 export default function App() {
   return (
     <AuthProvider>
       <Routes>
-        {/* Público: formulario de solicitud de evaluación */}
-        <Route path={ROUTES.HOME} element={<FormularioPage />} />
+        {/* Público: portal de ofertas, detalle y formulario de postulación */}
+        <Route path={ROUTES.HOME} element={<PortalOfertasPage />} />
+        <Route path={ROUTES.OFFER_DETAIL} element={<DetalleOfertaPage />} />
+        <Route path={ROUTES.APPLY} element={<FormularioPage />} />
         <Route path={ROUTES.LOGIN} element={<LoginPage />} />
 
-        {/* Interno: dashboard de gestión (requiere sesión) */}
+        {/* Interno: dashboard de gestión y ofertas (requiere sesión) */}
         <Route element={<RequireAuth />}>
           <Route path={ROUTES.ADMIN} element={<AdminLayout />}>
             <Route index element={<DashboardPage />} />
+            <Route path="ofertas" element={<GestionOfertasPage />} />
           </Route>
         </Route>
 

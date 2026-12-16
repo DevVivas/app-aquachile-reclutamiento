@@ -21,11 +21,19 @@ export default function Sidebar() {
       </Link>
       <div className="sidebar-caption">GESTIÓN</div>
       <nav aria-label="Navegación principal">
-        <NavLink className={navLinkClassName} to={ROUTES.ADMIN}>
+        <NavLink className={navLinkClassName} to={ROUTES.ADMIN} end>
           <span className="nav-indicator" aria-hidden="true" />
           Panel principal
         </NavLink>
+        <NavLink className={navLinkClassName} to={ROUTES.ADMIN_OFFERS}>
+          <span className="nav-indicator" aria-hidden="true" />
+          Ofertas laborales
+        </NavLink>
         <NavLink className={navLinkClassName} to={ROUTES.HOME} end>
+          <span className="nav-indicator" aria-hidden="true" />
+          Portal público
+        </NavLink>
+        <NavLink className={navLinkClassName} to={ROUTES.APPLY} end>
           <span className="nav-indicator" aria-hidden="true" />
           Nueva solicitud
         </NavLink>
