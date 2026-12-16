@@ -3,6 +3,7 @@ import { useAuth } from '@/auth/useAuth.js'
 import Icon from '@/components/Icon.jsx'
 import { ROLE_LABELS } from '@/constants/roles.js'
 import { ROUTES } from '@/constants/routes.js'
+import { TUTORIALS } from '@/pages/tutorial/tutorials.js'
 
 const HOME_LABELS = { admin: 'Resumen', evaluador: 'Mis evaluaciones' }
 
@@ -38,6 +39,12 @@ export default function Sidebar() {
           <NavLink className={navLinkClassName} to={ROUTES.HOME} end>
             <Icon name="add" />
             Nueva solicitud
+          </NavLink>
+        )}
+        {TUTORIALS[user?.rol] && (
+          <NavLink className={navLinkClassName} to={ROUTES.TUTORIAL}>
+            <Icon name="help" />
+            Tutorial
           </NavLink>
         )}
       </nav>

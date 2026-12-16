@@ -8,6 +8,7 @@ SPA React 19 + Vite + Tailwind CSS 4 para solicitar evaluaciones psicolaborales 
 | `/login` | Inicio de sesión del personal autorizado |
 | `/admin` | Panel según el rol (requiere sesión): administración, evaluador o panel general |
 | `/admin/equipo` | Equipo, roles y casos abiertos de cada persona (solo `admin`) |
+| `/admin/tutorial` | Tutorial del rol: evaluador o jefatura. El contenido está en `src/pages/tutorial/tutorials.js` |
 
 ## Arquitectura
 

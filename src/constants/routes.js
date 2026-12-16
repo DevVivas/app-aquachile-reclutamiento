@@ -3,4 +3,5 @@ export const ROUTES = {
   LOGIN: '/login',
   ADMIN: '/admin',
   TEAM: '/admin/equipo',
+  TUTORIAL: '/admin/tutorial',
 }

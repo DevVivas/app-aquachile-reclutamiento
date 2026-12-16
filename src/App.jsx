@@ -7,6 +7,7 @@ import FormularioPage from '@/pages/formulario/FormularioPage.jsx'
 import RoleDashboard from '@/pages/dashboard/RoleDashboard.jsx'
 import LoginPage from '@/pages/login/LoginPage.jsx'
 import TeamPage from '@/pages/team/TeamPage.jsx'
+import TutorialPage from '@/pages/tutorial/TutorialPage.jsx'
 
 export default function App() {
   return (
@@ -20,6 +21,7 @@ export default function App() {
         <Route element={<RequireAuth permission="solicitudes:ver" />}>
           <Route path={ROUTES.ADMIN} element={<AdminLayout />}>
             <Route index element={<RoleDashboard />} />
+            <Route path={ROUTES.TUTORIAL} element={<TutorialPage />} />
             <Route element={<RequireAuth permission="usuarios:gestionar" />}>
               <Route path={ROUTES.TEAM} element={<TeamPage />} />
             </Route>
