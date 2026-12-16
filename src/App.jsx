@@ -3,6 +3,7 @@ import AuthProvider from '@/auth/AuthProvider.jsx'
 import RequireAuth from '@/auth/RequireAuth.jsx'
 import { ROUTES } from '@/constants/routes.js'
 import AdminLayout from '@/layouts/AdminLayout.jsx'
+import CarpetaPostulacionPage from '@/pages/carpeta/CarpetaPostulacionPage.jsx'
 import DashboardPage from '@/pages/dashboard/DashboardPage.jsx'
 import FormularioPage from '@/pages/formulario/FormularioPage.jsx'
 import LoginPage from '@/pages/login/LoginPage.jsx'
@@ -20,11 +21,12 @@ export default function App() {
         <Route path={ROUTES.APPLY} element={<FormularioPage />} />
         <Route path={ROUTES.LOGIN} element={<LoginPage />} />
 
-        {/* Interno: dashboard de gestión y ofertas (requiere sesión) */}
+        {/* Interno: dashboard, ofertas y carpeta privada de CV (requiere sesión) */}
         <Route element={<RequireAuth />}>
           <Route path={ROUTES.ADMIN} element={<AdminLayout />}>
             <Route index element={<DashboardPage />} />
             <Route path="ofertas" element={<GestionOfertasPage />} />
+            <Route path="solicitudes/:id/carpeta" element={<CarpetaPostulacionPage />} />
           </Route>
         </Route>
 

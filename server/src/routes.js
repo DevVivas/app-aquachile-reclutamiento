@@ -17,18 +17,37 @@ import {
 } from './validation.js'
 
 const MAX_CV_BYTES = 10 * 1024 * 1024
+const MAX_EXPEDIENTE_BYTES = 15 * 1024 * 1024
 const SIGNED_URL_SECONDS = 60
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
 const ACCEPTED_CV_TYPES = {
   '.pdf': 'application/pdf',
   '.doc': 'application/msword',
   '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 }
 
+const ACCEPTED_REPORT_TYPES = {
+  '.pdf': 'application/pdf',
+  '.doc': 'application/msword',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+}
+
+const ACCEPTED_NOTES_TYPES = {
+  '.pdf': 'application/pdf',
+  '.doc': 'application/msword',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.txt': 'text/plain',
+}
+
 const router = Router()
-const upload = multer({
+const uploadCv = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_CV_BYTES, files: 1, fields: 5 },
+})
+const uploadExpediente = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_EXPEDIENTE_BYTES, files: 1, fields: 4 },
 })
 const submitLimiter = createRateLimiter({
   windowMs: 60 * 60 * 1000,
@@ -42,7 +61,18 @@ function assertUuid(value) {
   }
 }
 
-function sanitizedFilename(originalName) {
+function slugifySegment(value, fallback = 'postulante') {
+  const clean = String(value ?? '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60)
+  return clean || fallback
+}
+
+function sanitizedFilename(originalName, fallbackBase = 'curriculum') {
   const extension = path.extname(originalName).toLowerCase()
   const baseName = path.basename(originalName, path.extname(originalName))
     .normalize('NFKD')
@@ -52,20 +82,30 @@ function sanitizedFilename(originalName) {
     .replace(/^-+|-+$/g, '')
     .slice(0, 100)
 
-  return `${baseName || 'curriculum'}${extension}`
+  return `${baseName || fallbackBase}${extension}`
 }
 
-function validateCv(file) {
+function buildPrivateFolderMeta(requestId, candidateName) {
+  const year = new Date().getUTCFullYear()
+  const shortCode = requestId.replace(/-/g, '').slice(0, 8).toUpperCase()
+  const uniqueCode = `AQ-${year}-${shortCode}`
+  const candidateSlug = slugifySegment(candidateName, 'postulante')
+  const folderName = `${candidateName} [${uniqueCode}]`
+  const storagePrefix = `${uniqueCode}-${candidateSlug}`
+  return { uniqueCode, folderName, storagePrefix }
+}
+
+function validateUploadedDocument(file, acceptedTypes, label, formatHelp) {
   if (!file) {
-    throw new HttpError(400, 'El archivo CV es obligatorio.')
+    throw new HttpError(400, `El archivo de ${label} es obligatorio.`)
   }
 
   const extension = path.extname(file.originalname).toLowerCase()
-  if (!ACCEPTED_CV_TYPES[extension] || ACCEPTED_CV_TYPES[extension] !== file.mimetype) {
-    throw new HttpError(400, 'El CV debe ser PDF, DOC o DOCX con un tipo de archivo válido.')
+  if (!acceptedTypes[extension] || acceptedTypes[extension] !== file.mimetype) {
+    throw new HttpError(400, `El archivo de ${label} debe estar en formato ${formatHelp}.`)
   }
   if (!hasValidSignature(extension, file.buffer)) {
-    throw new HttpError(400, 'El contenido del archivo no corresponde a un PDF, DOC o DOCX válido.')
+    throw new HttpError(400, `El contenido del archivo de ${label} no coincide con un formato ${formatHelp} válido.`)
   }
 }
 
@@ -80,12 +120,12 @@ async function assertJobFamilyExists(jobFamily) {
   if (!data) throw new HttpError(400, 'La familia de cargo no es válida.')
 }
 
-async function removeUploadedCv(cvPath) {
+async function removeStorageObject(bucket, objectPath) {
   try {
-    const { error } = await supabase.storage.from(config.cvBucket).remove([cvPath])
-    if (error) console.error('No fue posible eliminar un CV huérfano.')
+    const { error } = await supabase.storage.from(bucket).remove([objectPath])
+    if (error) console.error('No fue posible eliminar un archivo huérfano.')
   } catch {
-    console.error('No fue posible eliminar un CV huérfano.')
+    console.error('No fue posible eliminar un archivo huérfano.')
   }
 }
 
@@ -173,11 +213,11 @@ router.get('/ofertas/:id', async (request, response, next) => {
   }
 })
 
-// Público: formulario de solicitud (con límite de frecuencia por IP).
+// Público: formulario de solicitud (crea automáticamente carpeta privada con nombre y código único).
 router.post(
   '/evaluaciones/iniciar',
   submitLimiter,
-  upload.single('cv'),
+  uploadCv.single('cv'),
   async (request, response, next) => {
     let cvPath
 
@@ -186,7 +226,7 @@ router.post(
       const candidateName = validateCandidateName(body.candidateName)
       let jobFamily = validateJobFamilyName(body.jobFamily)
       let jobTitle = validateJobTitle(body.jobTitle)
-      validateCv(request.file)
+      validateUploadedDocument(request.file, ACCEPTED_CV_TYPES, 'CV', 'PDF, DOC o DOCX')
 
       let ofertaId = null
       if (typeof body.ofertaId === 'string' && body.ofertaId.trim()) {
@@ -204,16 +244,16 @@ router.post(
           throw new HttpError(400, 'La oferta asociada no está disponible para postulación.')
         }
 
-        // Asegura coherencia exacta con la oferta publicada.
         jobTitle = oferta.cargo
         jobFamily = oferta.familia_cargo
       } else {
         await assertJobFamilyExists(jobFamily)
       }
 
-      // 1) Sube el CV; 2) crea candidato + solicitud + documento en una sola transacción.
       const requestId = randomUUID()
-      cvPath = `${requestId}/${sanitizedFilename(request.file.originalname)}`
+      const folderMeta = buildPrivateFolderMeta(requestId, candidateName)
+      const safeFileName = sanitizedFilename(request.file.originalname, 'curriculum')
+      cvPath = `${folderMeta.storagePrefix}/${safeFileName}`
 
       const { error: uploadError } = await supabase.storage
         .from(config.cvBucket)
@@ -232,14 +272,22 @@ router.post(
         p_cv_mime: request.file.mimetype,
         p_cv_size: request.file.size,
         p_oferta_id: ofertaId,
+        p_codigo_carpeta: folderMeta.uniqueCode,
+        p_nombre_carpeta: folderMeta.folderName,
+        p_storage_prefix: folderMeta.storagePrefix,
+        p_cv_nombre_archivo: safeFileName,
       })
       if (createError) throw createError
 
-      // TODO(daniel): Enviar correo de confirmación con Resend al postulante y analista.
+      // TODO(daniel): Enviar correo de confirmación con Resend al postulante (incluyendo código de carpeta) y al analista.
 
-      response.status(201).json({ id: requestId })
+      response.status(201).json({
+        id: requestId,
+        folderCode: folderMeta.uniqueCode,
+        folderName: folderMeta.folderName,
+      })
     } catch (error) {
-      if (cvPath) await removeUploadedCv(cvPath)
+      if (cvPath) await removeStorageObject(config.cvBucket, cvPath)
       next(error)
     }
   },
@@ -248,7 +296,7 @@ router.post(
 router.use('/auth', authRouter)
 
 // Desde aquí, todo requiere sesión y un perfil autorizado.
-// TODO(daniel): Aplicar middleware granular de permisos por rol (admin, analista, evaluador, jefatura).
+// TODO(daniel): Aplicar middleware granular de permisos por rol (admin, analista, evaluador, jefatura) y sesión simulada Entra ID.
 router.use(requireAuth)
 
 // Gestión interna de ofertas (personal autorizado)
@@ -346,22 +394,37 @@ router.get('/solicitudes', async (_request, response, next) => {
   try {
     const { data, error } = await supabase
       .from('solicitudes')
-      .select('id,candidato_id,oferta_id,cargo,familia_cargo,estado,created_at,responsable:profiles(nombre)')
+      .select(`
+        id,
+        candidato_id,
+        oferta_id,
+        cargo,
+        familia_cargo,
+        estado,
+        created_at,
+        responsable:profiles(nombre),
+        carpeta:carpetas_postulacion(id,codigo_unico,nombre_carpeta)
+      `)
       .order('created_at', { ascending: false })
       .limit(500)
 
     if (error) throw error
 
-    response.json(data.map((solicitud) => ({
-      id: solicitud.id,
-      candidateId: solicitud.candidato_id,
-      offerId: solicitud.oferta_id ?? null,
-      jobTitle: solicitud.cargo,
-      jobFamily: solicitud.familia_cargo,
-      owner: solicitud.responsable?.nombre ?? null,
-      requestedAt: solicitud.created_at.slice(0, 10),
-      status: solicitud.estado,
-    })))
+    response.json(data.map((solicitud) => {
+      const carpeta = Array.isArray(solicitud.carpeta) ? solicitud.carpeta[0] : solicitud.carpeta
+      return {
+        id: solicitud.id,
+        candidateId: solicitud.candidato_id,
+        offerId: solicitud.oferta_id ?? null,
+        folderCode: carpeta?.codigo_unico ?? null,
+        folderName: carpeta?.nombre_carpeta ?? null,
+        jobTitle: solicitud.cargo,
+        jobFamily: solicitud.familia_cargo,
+        owner: solicitud.responsable?.nombre ?? null,
+        requestedAt: solicitud.created_at.slice(0, 10),
+        status: solicitud.estado,
+      }
+    }))
   } catch (error) {
     next(error)
   }
@@ -382,13 +445,84 @@ router.get('/candidatos', async (_request, response, next) => {
   }
 })
 
+// Detalle de la carpeta privada asociada a una solicitud (metadatos + documentos privados)
+router.get('/solicitudes/:id/carpeta', async (request, response, next) => {
+  try {
+    assertUuid(request.params.id)
+
+    const { data: solicitud, error: reqError } = await supabase
+      .from('solicitudes')
+      .select(`
+        id,
+        cargo,
+        familia_cargo,
+        estado,
+        created_at,
+        candidato:candidatos(id,nombre),
+        oferta:ofertas(id,cargo,ubicacion,modalidad),
+        carpeta:carpetas_postulacion(id,codigo_unico,nombre_carpeta,storage_prefix,created_at)
+      `)
+      .eq('id', request.params.id)
+      .maybeSingle()
+
+    if (reqError) throw reqError
+    if (!solicitud) {
+      throw new HttpError(404, 'No se encontró la solicitud indicada.')
+    }
+
+    const { data: docs, error: docsError } = await supabase
+      .from('documentos')
+      .select('id,tipo,nombre_archivo,mime_type,size_bytes,autorizacion_transcripcion,created_at')
+      .eq('solicitud_id', request.params.id)
+      .order('created_at', { ascending: false })
+
+    if (docsError) throw docsError
+
+    const carpeta = Array.isArray(solicitud.carpeta) ? solicitud.carpeta[0] : solicitud.carpeta
+    const candidato = Array.isArray(solicitud.candidato) ? solicitud.candidato[0] : solicitud.candidato
+    const oferta = Array.isArray(solicitud.oferta) ? solicitud.oferta[0] : solicitud.oferta
+
+    response.json({
+      solicitudId: solicitud.id,
+      cargo: solicitud.cargo,
+      familiaCargo: solicitud.familia_cargo,
+      estado: solicitud.estado,
+      fechaSolicitud: solicitud.created_at,
+      candidato: candidato ? { id: candidato.id, nombre: candidato.nombre } : null,
+      oferta: oferta
+        ? { id: oferta.id, cargo: oferta.cargo, ubicacion: oferta.ubicacion, modalidad: oferta.modalidad }
+        : null,
+      carpeta: carpeta
+        ? {
+            id: carpeta.id,
+            codigoUnico: carpeta.codigo_unico,
+            nombreCarpeta: carpeta.nombre_carpeta,
+            createdAt: carpeta.created_at,
+          }
+        : null,
+      documentos: (docs ?? []).map((doc) => ({
+        id: doc.id,
+        tipo: doc.tipo,
+        nombreArchivo: doc.nombre_archivo || `${doc.tipo}.pdf`,
+        mimeType: doc.mime_type,
+        sizeBytes: doc.size_bytes,
+        autorizacionTranscripcion: Boolean(doc.autorizacion_transcripcion),
+        createdAt: doc.created_at,
+      })),
+    })
+  } catch (error) {
+    next(error)
+  }
+})
+
+// Descarga temporal (60s) del CV desde almacenamiento privado
 router.get('/solicitudes/:id/cv', async (request, response, next) => {
   try {
     assertUuid(request.params.id)
 
     const { data: documento, error: documentError } = await supabase
       .from('documentos')
-      .select('bucket,storage_path')
+      .select('bucket,storage_path,nombre_archivo')
       .eq('solicitud_id', request.params.id)
       .eq('tipo', 'cv')
       .maybeSingle()
@@ -400,14 +534,154 @@ router.get('/solicitudes/:id/cv', async (request, response, next) => {
 
     const { data, error } = await supabase.storage
       .from(documento.bucket)
-      .createSignedUrl(documento.storage_path, SIGNED_URL_SECONDS)
+      .createSignedUrl(documento.storage_path, SIGNED_URL_SECONDS, {
+        download: documento.nombre_archivo || true,
+      })
 
     if (error) throw error
-    response.json({ signedUrl: data.signedUrl })
+    response.json({
+      signedUrl: data.signedUrl,
+      expiresInSeconds: SIGNED_URL_SECONDS,
+      fileName: documento.nombre_archivo || 'curriculum',
+    })
   } catch (error) {
     next(error)
   }
 })
+
+// Descarga temporal (60s) de cualquier documento privado dentro de la carpeta de la solicitud
+router.get('/solicitudes/:id/documentos/:docId/descarga', async (request, response, next) => {
+  try {
+    assertUuid(request.params.id)
+    assertUuid(request.params.docId)
+
+    const { data: documento, error: documentError } = await supabase
+      .from('documentos')
+      .select('bucket,storage_path,nombre_archivo')
+      .eq('id', request.params.docId)
+      .eq('solicitud_id', request.params.id)
+      .maybeSingle()
+
+    if (documentError) throw documentError
+    if (!documento) {
+      throw new HttpError(404, 'No se encontró el documento solicitado en esta carpeta.')
+    }
+
+    const { data, error } = await supabase.storage
+      .from(documento.bucket)
+      .createSignedUrl(documento.storage_path, SIGNED_URL_SECONDS, {
+        download: documento.nombre_archivo || true,
+      })
+
+    if (error) throw error
+    response.json({
+      signedUrl: data.signedUrl,
+      expiresInSeconds: SIGNED_URL_SECONDS,
+      fileName: documento.nombre_archivo || 'documento',
+    })
+  } catch (error) {
+    next(error)
+  }
+})
+
+// Subida de informe psicolaboral o notas/transcripción de entrevista a la carpeta privada
+router.post(
+  '/solicitudes/:id/documentos',
+  uploadExpediente.single('archivo'),
+  async (request, response, next) => {
+    let storagePath
+
+    try {
+      assertUuid(request.params.id)
+      const tipo = typeof request.body?.tipo === 'string' ? request.body.tipo.trim() : ''
+
+      if (tipo !== 'informe_psicolaboral' && tipo !== 'notas_entrevista') {
+        throw new HttpError(400, 'El tipo de documento debe ser informe psicolaboral o notas de entrevista.')
+      }
+
+      const autorizacionTranscripcion =
+        request.body?.autorizacionTranscripcion === 'true' ||
+        request.body?.autorizacionTranscripcion === true
+
+      if (tipo === 'notas_entrevista' && !autorizacionTranscripcion) {
+        throw new HttpError(
+          400,
+          'Debes marcar la casilla de autorización del postulante para subir notas o transcripción de entrevista.',
+        )
+      }
+
+      if (tipo === 'informe_psicolaboral') {
+        validateUploadedDocument(
+          request.file,
+          ACCEPTED_REPORT_TYPES,
+          'informe psicolaboral',
+          'PDF, DOC o DOCX',
+        )
+      } else {
+        validateUploadedDocument(
+          request.file,
+          ACCEPTED_NOTES_TYPES,
+          'notas o transcripción de entrevista',
+          'PDF, DOC, DOCX o TXT',
+        )
+      }
+
+      const { data: carpeta, error: folderError } = await supabase
+        .from('carpetas_postulacion')
+        .select('storage_prefix')
+        .eq('solicitud_id', request.params.id)
+        .maybeSingle()
+
+      if (folderError) throw folderError
+      if (!carpeta) {
+        throw new HttpError(404, 'No existe una carpeta privada asociada a esta solicitud.')
+      }
+
+      const safeFileName = sanitizedFilename(request.file.originalname, tipo)
+      const stamp = Date.now()
+      storagePath = `${carpeta.storage_prefix}/${tipo}-${stamp}-${safeFileName}`
+
+      const { error: uploadError } = await supabase.storage
+        .from(config.expedientesBucket)
+        .upload(storagePath, request.file.buffer, {
+          contentType: request.file.mimetype,
+          upsert: false,
+        })
+      if (uploadError) throw uploadError
+
+      const { data: inserted, error: insertError } = await supabase
+        .from('documentos')
+        .insert({
+          solicitud_id: request.params.id,
+          tipo,
+          bucket: config.expedientesBucket,
+          storage_path: storagePath,
+          nombre_archivo: safeFileName,
+          mime_type: request.file.mimetype,
+          size_bytes: request.file.size,
+          autorizacion_transcripcion: tipo === 'notas_entrevista' ? true : false,
+          subido_por: request.user.id,
+        })
+        .select('id,tipo,nombre_archivo,mime_type,size_bytes,autorizacion_transcripcion,created_at')
+        .single()
+
+      if (insertError) throw insertError
+
+      response.status(201).json({
+        id: inserted.id,
+        tipo: inserted.tipo,
+        nombreArchivo: inserted.nombre_archivo,
+        mimeType: inserted.mime_type,
+        sizeBytes: inserted.size_bytes,
+        autorizacionTranscripcion: Boolean(inserted.autorizacion_transcripcion),
+        createdAt: inserted.created_at,
+      })
+    } catch (error) {
+      if (storagePath) await removeStorageObject(config.expedientesBucket, storagePath)
+      next(error)
+    }
+  },
+)
 
 router.get('/plantillas', async (_request, response, next) => {
   try {

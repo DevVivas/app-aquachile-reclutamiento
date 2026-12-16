@@ -57,6 +57,7 @@ export default function FormularioPage() {
     loading,
     message,
     success,
+    createdFolder,
     fileInputRef,
     handleInputChange,
     handleBlur,
@@ -253,6 +254,11 @@ export default function FormularioPage() {
             ? `Tu postulación al cargo ${linkedOffer.cargo} se ha registrado correctamente.`
             : 'Tu solicitud se ha enviado correctamente.'}
         </p>
+        {createdFolder?.folderCode && (
+          <p className="rounded bg-slate-100 px-3 py-2 text-xs font-semibold text-[#1A252C]">
+            Código de carpeta privada: {createdFolder.folderCode}
+          </p>
+        )}
         <button
           type="button"
           autoFocus

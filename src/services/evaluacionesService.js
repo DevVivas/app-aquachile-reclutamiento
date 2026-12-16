@@ -7,6 +7,7 @@ const DEFAULT_ERROR_MESSAGE =
 
 /**
  * Envía la solicitud de evaluación (datos del candidato + CV + oferta opcional) al backend.
+ * Devuelve { id, folderCode, folderName } al crear la carpeta privada.
  */
 export async function iniciarEvaluacion({ candidateName, jobFamily, jobTitle, cvFile, ofertaId }) {
   const payload = new FormData()
@@ -28,14 +29,18 @@ export async function iniciarEvaluacion({ candidateName, jobFamily, jobTitle, cv
     throw new Error(NETWORK_ERROR_MESSAGE)
   }
 
+  let data = null
+  try {
+    data = await response.json()
+  } catch {
+    // Respuesta no JSON
+  }
+
   if (!response.ok) {
-    let message = DEFAULT_ERROR_MESSAGE
-    try {
-      const data = await response.json()
-      if (typeof data?.error === 'string' && data.error) message = data.error
-    } catch {
-      // La respuesta no era JSON: se mantiene el mensaje genérico.
-    }
+    const message =
+      typeof data?.error === 'string' && data.error ? data.error : DEFAULT_ERROR_MESSAGE
     throw new Error(message)
   }
+
+  return data
 }

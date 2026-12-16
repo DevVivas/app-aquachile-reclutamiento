@@ -21,6 +21,7 @@ export function useEvaluacionForm(linkedOffer = null) {
   const [touched, setTouched] = useState({})
   const [submitted, setSubmitted] = useState(false)
   const [success, setSuccess] = useState(false)
+  const [createdFolder, setCreatedFolder] = useState(null)
   const [rejectedFile, setRejectedFile] = useState(null)
   const fileInputRef = useRef(null)
 
@@ -96,11 +97,12 @@ export function useEvaluacionForm(linkedOffer = null) {
     setLoading(true)
 
     try {
-      await iniciarEvaluacion({
+      const result = await iniciarEvaluacion({
         ...formData,
         ofertaId: linkedOffer?.id ?? null,
       })
 
+      setCreatedFolder(result ?? null)
       setSuccess(true)
       setFormData({
         ...INITIAL_FORM_STATE,
@@ -128,12 +130,16 @@ export function useEvaluacionForm(linkedOffer = null) {
     loading,
     message,
     success,
+    createdFolder,
     fileInputRef,
     handleInputChange,
     handleBlur,
     handleFileChange,
     handleSubmit,
-    closeSuccess: () => setSuccess(false),
+    closeSuccess: () => {
+      setSuccess(false)
+      setCreatedFolder(null)
+    },
     validationErrors: {
       candidateName: showError('candidateName'),
       jobFamily: showError('jobFamily'),
