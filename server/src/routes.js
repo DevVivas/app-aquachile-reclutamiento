@@ -4,17 +4,16 @@ import { Router } from 'express'
 import multer from 'multer'
 import { authRouter, requireAuth } from './auth.js'
 import { config } from './config.js'
-import { demoUnavailableRouter } from './demo.js'
+import { demoRoutesOnly, demoUnavailableRouter, listDemoMembers } from './demo.js'
 import { HttpError } from './errors.js'
 import { hasValidSignature } from './fileSignature.js'
 import { getRequestScope, requirePermission } from './permissions.js'
 import { createRateLimiter } from './rateLimit.js'
-<<<<<<< HEAD
-import { ALL_INTERNAL_ROLES, normalizeRole, requireRole, ROLES } from './rbac.js'
-=======
+import { ROLES, ALL_INTERNAL_ROLES, normalizeRole, requireRole } from './rbac.js'
+import { buildReport, filterReportQuery, firstRelated } from './reports.js'
 import { requestsRepository } from './requestsRepository.js'
->>>>>>> a2b987ac4ed6d1e639692c07f54f76a1d76f62ce
 import { supabase } from './supabase.js'
+import { trimChar } from './text.js'
 import {
   validateCandidateName,
   validateCatalogCargoPayload,
@@ -87,9 +86,7 @@ function slugifySegment(value, fallback = 'postulante') {
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 60)
-  return clean || fallback
+  return trimChar(clean, '-').slice(0, 60) || fallback
 }
 
 function sanitizedFilename(originalName, fallbackBase = 'curriculum') {
@@ -99,15 +96,14 @@ function sanitizedFilename(originalName, fallbackBase = 'curriculum') {
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 100)
+  const cleanName = trimChar(baseName, '-').slice(0, 100)
 
-  return `${baseName || fallbackBase}${extension}`
+  return `${cleanName || fallbackBase}${extension}`
 }
 
 function buildPrivateFolderMeta(requestId, candidateName) {
   const year = new Date().getUTCFullYear()
-  const shortCode = requestId.replace(/-/g, '').slice(0, 8).toUpperCase()
+  const shortCode = requestId.replaceAll('-', '').slice(0, 8).toUpperCase()
   const uniqueCode = `AQ-${year}-${shortCode}`
   const candidateSlug = slugifySegment(candidateName, 'postulante')
   const folderName = `${candidateName} [${uniqueCode}]`
@@ -258,7 +254,9 @@ router.get('/health', (_request, response) => {
   response.status(200).json({ status: 'ok' })
 })
 
-<<<<<<< HEAD
+// Acceso simulado: lo público que necesita Supabase no está disponible.
+if (config.demoAccess) router.use(demoUnavailableRouter)
+
 // Público: catálogo activo de rubros/familias y cargos habilitados para postulación.
 router.get('/catalogo/publico', async (_request, response, next) => {
   try {
@@ -429,11 +427,6 @@ router.get('/ofertas/:id', async (request, response, next) => {
 })
 
 // Público: formulario de solicitud (crea automáticamente carpeta privada con nombre y código único).
-=======
-if (config.demoAccess) router.use(demoUnavailableRouter)
-
-// Público: formulario de solicitud (con límite de frecuencia por IP).
->>>>>>> a2b987ac4ed6d1e639692c07f54f76a1d76f62ce
 router.post(
   '/evaluaciones/iniciar',
   submitLimiter,
@@ -460,7 +453,7 @@ router.post(
           .maybeSingle()
 
         if (offerError) throw offerError
-        if (!oferta || oferta.estado !== 'Publicada') {
+        if (oferta?.estado !== 'Publicada') {
           throw new HttpError(400, 'La oferta asociada no está disponible para postulación.')
         }
 
@@ -513,19 +506,35 @@ router.post(
 
 router.use('/auth', authRouter)
 
-<<<<<<< HEAD
-// Desde aquí, todo requiere sesión y un perfil interno autorizado.
-=======
 // Desde aquí, todo requiere sesión y un perfil autorizado. Los permisos por rol viven en permissions.js.
->>>>>>> a2b987ac4ed6d1e639692c07f54f76a1d76f62ce
 router.use(requireAuth)
 router.use(requireRole(...ALL_INTERNAL_ROLES))
+if (config.demoAccess) router.use(demoRoutesOnly)
+
+// Fuera del alcance del rol responde igual que si la solicitud no existiera.
+async function requireVisibleRequest(request, _response, next) {
+  try {
+    assertUuid(request.params.id)
+    const scope = getRequestScope(request.user)
+    const limited = Object.keys(scope).length > 0
+    if (limited && !(await requestsRepository.canSeeRequest(request.params.id, scope))) {
+      throw new HttpError(404, 'No se encontró la solicitud indicada.')
+    }
+    next()
+  } catch (error) {
+    next(error)
+  }
+}
 
 // ───────────────────────────────────────────────────────────────────────────
 // Gestión de Equipo, Roles RBAC y Trazabilidad de Notificaciones (v6)
 // ───────────────────────────────────────────────────────────────────────────
-router.get('/admin/equipo', async (_request, response, next) => {
+router.get('/admin/equipo', requirePermission('equipo:ver'), async (_request, response, next) => {
   try {
+    if (config.demoAccess) {
+      return response.json({ miembros: listDemoMembers(), notificacionesRecientes: [] })
+    }
+
     const [{ data: profilesData, error: profError }, { data: notifData, error: notifError }] =
       await Promise.all([
         supabase
@@ -544,7 +553,7 @@ router.get('/admin/equipo', async (_request, response, next) => {
     if (profError) throw profError
     if (notifError) throw notifError
 
-    response.json({
+    return response.json({
       miembros: (profilesData ?? []).map((p) => ({
         id: p.id,
         nombre: p.nombre,
@@ -568,11 +577,11 @@ router.get('/admin/equipo', async (_request, response, next) => {
       })),
     })
   } catch (error) {
-    next(error)
+    return next(error)
   }
 })
 
-router.patch('/admin/equipo/:id', requireRole(ROLES.ADMIN), async (request, response, next) => {
+router.patch('/admin/equipo/:id', requirePermission('usuarios:gestionar'), async (request, response, next) => {
   try {
     assertUuid(request.params.id)
     const body = request.body ?? {}
@@ -630,6 +639,27 @@ router.patch('/admin/equipo/:id', requireRole(ROLES.ADMIN), async (request, resp
   }
 })
 
+function readAssigneeId(body) {
+  const id = typeof body?.responsableId === 'string' ? body.responsableId.trim() : ''
+  if (!id) return null
+  assertUuid(id)
+  return id
+}
+
+async function findActiveProfile(id) {
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('id,nombre,email,rol,activo')
+    .eq('id', id)
+    .maybeSingle()
+
+  if (error) throw error
+  if (!data || data.activo === false) {
+    throw new HttpError(400, 'El responsable seleccionado no existe o está inactivo.')
+  }
+  return data
+}
+
 // Asignar o reasignar analista / evaluador responsable a una solicitud (v6)
 router.patch(
   '/solicitudes/:id/asignar',
@@ -637,14 +667,7 @@ router.patch(
   async (request, response, next) => {
     try {
       assertUuid(request.params.id)
-      const responsableId =
-        typeof request.body?.responsableId === 'string' && request.body.responsableId.trim()
-          ? request.body.responsableId.trim()
-          : null
-
-      if (responsableId) {
-        assertUuid(responsableId)
-      }
+      const responsableId = readAssigneeId(request.body)
 
       const { data: solicitud, error: solError } = await supabase
         .from('solicitudes')
@@ -657,20 +680,7 @@ router.patch(
         throw new HttpError(404, 'No se encontró la solicitud indicada.')
       }
 
-      let targetProfile = null
-      if (responsableId) {
-        const { data: prof, error: profError } = await supabase
-          .from('profiles')
-          .select('id,nombre,email,rol,activo')
-          .eq('id', responsableId)
-          .maybeSingle()
-
-        if (profError) throw profError
-        if (!prof || prof.activo === false) {
-          throw new HttpError(400, 'El responsable seleccionado no existe o está inactivo.')
-        }
-        targetProfile = prof
-      }
+      const targetProfile = responsableId ? await findActiveProfile(responsableId) : null
 
       const { data: updated, error: updError } = await supabase
         .from('solicitudes')
@@ -684,9 +694,7 @@ router.patch(
 
       if (updError) throw updError
 
-      const candidato = Array.isArray(solicitud.candidato)
-        ? solicitud.candidato[0]
-        : solicitud.candidato
+      const candidato = firstRelated(solicitud.candidato)
       const comentarioHistorial = targetProfile
         ? `Responsable asignado: ${targetProfile.nombre} (${normalizeRole(targetProfile.rol)}).`
         : 'Asignación de responsable liberada.'
@@ -711,14 +719,10 @@ router.patch(
         })
       }
 
-      const respObj = Array.isArray(updated.responsable)
-        ? updated.responsable[0]
-        : updated.responsable
-
       response.json({
         id: updated.id,
         ownerId: updated.responsable_id ?? null,
-        owner: respObj?.nombre ?? null,
+        owner: firstRelated(updated.responsable)?.nombre ?? null,
       })
     } catch (error) {
       next(error)
@@ -729,18 +733,9 @@ router.patch(
 // ───────────────────────────────────────────────────────────────────────────
 // Reportes, métricas y resumen ejecutivo consolidado (v5)
 // ───────────────────────────────────────────────────────────────────────────
-router.get('/admin/reportes/resumen', async (request, response, next) => {
+router.get('/admin/reportes/resumen', requirePermission('reportes:ver'), async (request, response, next) => {
   try {
-    const familiaFilter =
-      typeof request.query?.familia === 'string' ? request.query.familia.trim() : ''
-    const estadoFilter =
-      typeof request.query?.estado === 'string' ? request.query.estado.trim() : ''
-    const desdeFilter =
-      typeof request.query?.desde === 'string' ? request.query.desde.trim() : ''
-    const hastaFilter =
-      typeof request.query?.hasta === 'string' ? request.query.hasta.trim() : ''
-
-    let solicitudesQuery = supabase
+    const solicitudesQuery = supabase
       .from('solicitudes')
       .select(`
         id,
@@ -757,25 +752,13 @@ router.get('/admin/reportes/resumen', async (request, response, next) => {
       .order('created_at', { ascending: false })
       .limit(1000)
 
-    if (familiaFilter) {
-      solicitudesQuery = solicitudesQuery.eq('familia_cargo', familiaFilter)
-    }
-    if (estadoFilter) {
-      solicitudesQuery = solicitudesQuery.eq('estado', estadoFilter)
-    }
-    if (/^\d{4}-\d{2}-\d{2}$/.test(desdeFilter)) {
-      solicitudesQuery = solicitudesQuery.gte('created_at', `${desdeFilter}T00:00:00.000Z`)
-    }
-    if (/^\d{4}-\d{2}-\d{2}$/.test(hastaFilter)) {
-      solicitudesQuery = solicitudesQuery.lte('created_at', `${hastaFilter}T23:59:59.999Z`)
-    }
-
     const [
       { data: solicitudesData, error: solError },
       { data: ofertasData, error: offError },
       { data: docsData, error: docsError },
     ] = await Promise.all([
-      solicitudesQuery,
+      // Mismo alcance que el listado: jefatura solo recibe las solicitudes de su área.
+      filterReportQuery(solicitudesQuery, request.query, getRequestScope(request.user)),
       supabase
         .from('ofertas')
         .select('id,cargo,familia_cargo,estado,vacantes,ubicacion,modalidad,fecha_publicacion')
@@ -787,144 +770,7 @@ router.get('/admin/reportes/resumen', async (request, response, next) => {
     if (offError) throw offError
     if (docsError) throw docsError
 
-    const solicitudes = solicitudesData ?? []
-    const ofertas = ofertasData ?? []
-    const docs = docsData ?? []
-
-    const docsBySolicitud = new Map()
-    for (const d of docs) {
-      const list = docsBySolicitud.get(d.solicitud_id) ?? []
-      list.push(d.tipo)
-      docsBySolicitud.set(d.solicitud_id, list)
-    }
-
-    const estadosConteo = {
-      Pendiente: 0,
-      'En evaluación': 0,
-      Completada: 0,
-      Descartada: 0,
-    }
-
-    let conOferta = 0
-    let espontaneas = 0
-    let diasCierreSum = 0
-    let cerradasConTiempo = 0
-    let conInformePsico = 0
-    let conNotasEntrevista = 0
-
-    const familiaMap = new Map()
-    const analistaMap = new Map()
-
-    const detalle = solicitudes.map((s) => {
-      const estado = s.estado || 'Pendiente'
-      if (Object.prototype.hasOwnProperty.call(estadosConteo, estado)) {
-        estadosConteo[estado] += 1
-      }
-
-      if (s.oferta_id) conOferta += 1
-      else espontaneas += 1
-
-      const docTypes = docsBySolicitud.get(s.id) ?? []
-      const hasReport = docTypes.includes('informe_psicolaboral')
-      const hasNotes = docTypes.includes('notas_entrevista')
-      if (hasReport) conInformePsico += 1
-      if (hasNotes) conNotasEntrevista += 1
-
-      let diasProceso = null
-      if ((estado === 'Completada' || estado === 'Descartada') && s.created_at && s.updated_at) {
-        const diffMs = Math.max(0, new Date(s.updated_at).getTime() - new Date(s.created_at).getTime())
-        diasProceso = Math.max(1, Math.round(diffMs / (1000 * 60 * 60 * 24)))
-        diasCierreSum += diasProceso
-        cerradasConTiempo += 1
-      }
-
-      const famEntry = familiaMap.get(s.familia_cargo) ?? {
-        familiaCargo: s.familia_cargo,
-        total: 0,
-        pendientes: 0,
-        enEvaluacion: 0,
-        completadas: 0,
-        descartadas: 0,
-      }
-      famEntry.total += 1
-      if (estado === 'Pendiente') famEntry.pendientes += 1
-      if (estado === 'En evaluación') famEntry.enEvaluacion += 1
-      if (estado === 'Completada') famEntry.completadas += 1
-      if (estado === 'Descartada') famEntry.descartadas += 1
-      familiaMap.set(s.familia_cargo, famEntry)
-
-      const responsable = Array.isArray(s.responsable) ? s.responsable[0] : s.responsable
-      const analistaNombre = responsable?.nombre || 'Sin asignar'
-      const analistaEntry = analistaMap.get(analistaNombre) ?? {
-        analista: analistaNombre,
-        totalAsignadas: 0,
-        enEvaluacion: 0,
-        completadas: 0,
-      }
-      analistaEntry.totalAsignadas += 1
-      if (estado === 'En evaluación') analistaEntry.enEvaluacion += 1
-      if (estado === 'Completada') analistaEntry.completadas += 1
-      analistaMap.set(analistaNombre, analistaEntry)
-
-      const candidato = Array.isArray(s.candidato) ? s.candidato[0] : s.candidato
-      const carpeta = Array.isArray(s.carpeta) ? s.carpeta[0] : s.carpeta
-
-      return {
-        id: s.id,
-        codigoCarpeta: carpeta?.codigo_unico ?? '—',
-        candidato: candidato?.nombre ?? 'Postulante',
-        cargo: s.cargo,
-        familiaCargo: s.familia_cargo,
-        origen: s.oferta_id ? 'Oferta publicada' : 'Postulación espontánea',
-        estado,
-        responsable: analistaNombre,
-        fechaIngreso: s.created_at.slice(0, 10),
-        diasProceso,
-        tieneInforme: hasReport,
-        tieneNotas: hasNotes,
-      }
-    })
-
-    const totalPostulaciones = solicitudes.length
-    const tasaFinalizacion =
-      totalPostulaciones > 0
-        ? Math.round((estadosConteo.Completada / totalPostulaciones) * 100)
-        : 0
-    const promedioDiasCierre =
-      cerradasConTiempo > 0 ? Number((diasCierreSum / cerradasConTiempo).toFixed(1)) : 0
-
-    const ofertasResumen = {
-      total: ofertas.length,
-      publicadas: ofertas.filter((o) => o.estado === 'Publicada').length,
-      borradores: ofertas.filter((o) => o.estado === 'Borrador').length,
-      cerradas: ofertas.filter((o) => o.estado === 'Cerrada').length,
-      vacantesAbiertas: ofertas
-        .filter((o) => o.estado === 'Publicada')
-        .reduce((acc, o) => acc + (Number(o.vacantes) || 0), 0),
-    }
-
-    response.json({
-      generadoEn: new Date().toISOString(),
-      kpis: {
-        totalPostulaciones,
-        pendientes: estadosConteo.Pendiente,
-        enEvaluacion: estadosConteo['En evaluación'],
-        completadas: estadosConteo.Completada,
-        descartadas: estadosConteo.Descartada,
-        tasaFinalizacionPct: tasaFinalizacion,
-        promedioDiasCierre,
-        conInformePsicolaboral: conInformePsico,
-        conNotasEntrevista: conNotasEntrevista,
-        conOferta,
-        espontaneas,
-      },
-      ofertas: ofertasResumen,
-      porFamilia: Array.from(familiaMap.values()).sort((a, b) => b.total - a.total),
-      porAnalista: Array.from(analistaMap.values()).sort(
-        (a, b) => b.totalAsignadas - a.totalAsignadas,
-      ),
-      detalle,
-    })
+    response.json(buildReport(solicitudesData ?? [], ofertasData ?? [], docsData ?? []))
   } catch (error) {
     next(error)
   }
@@ -1388,55 +1234,17 @@ router.patch(
 
 router.get('/solicitudes', requirePermission('solicitudes:ver'), async (request, response, next) => {
   try {
-<<<<<<< HEAD
-    const { data, error } = await supabase
-      .from('solicitudes')
-      .select(`
-        id,
-        candidato_id,
-        oferta_id,
-        responsable_id,
-        cargo,
-        familia_cargo,
-        estado,
-        created_at,
-        responsable:profiles(nombre),
-        carpeta:carpetas_postulacion(id,codigo_unico,nombre_carpeta)
-      `)
-      .order('created_at', { ascending: false })
-      .limit(500)
-
-    if (error) throw error
-
-    response.json(data.map((solicitud) => {
-      const carpeta = Array.isArray(solicitud.carpeta) ? solicitud.carpeta[0] : solicitud.carpeta
-      return {
-        id: solicitud.id,
-        candidateId: solicitud.candidato_id,
-        offerId: solicitud.oferta_id ?? null,
-        ownerId: solicitud.responsable_id ?? null,
-        folderCode: carpeta?.codigo_unico ?? null,
-        folderName: carpeta?.nombre_carpeta ?? null,
-        jobTitle: solicitud.cargo,
-        jobFamily: solicitud.familia_cargo,
-        owner: solicitud.responsable?.nombre ?? null,
-        requestedAt: solicitud.created_at.slice(0, 10),
-        status: solicitud.estado,
-      }
-    }))
-=======
     response.json(await requestsRepository.listRequests(getRequestScope(request.user)))
->>>>>>> a2b987ac4ed6d1e639692c07f54f76a1d76f62ce
   } catch (error) {
     next(error)
   }
 })
 
-<<<<<<< HEAD
 // Actualizar etapa/estado de avance de una postulación y registrar historial auditable (v4 + v6 notificación)
 router.patch(
   '/solicitudes/:id/estado',
   requireRole(ROLES.ADMIN, ROLES.ANALISTA, ROLES.EVALUADOR),
+  requireVisibleRequest,
   async (request, response, next) => {
     try {
       assertUuid(request.params.id)
@@ -1514,7 +1322,7 @@ router.patch(
           estadoAnterior: historyRow.estado_anterior,
           estadoNuevo: historyRow.estado_nuevo,
           comentario: historyRow.comentario,
-          cambiadoPor: autor?.nombre ?? request.user.name ?? request.user.email ?? 'Equipo RH',
+          cambiadoPor: autor?.nombre ?? request.user.nombre ?? request.user.email ?? 'Equipo RH',
           createdAt: historyRow.created_at,
         },
       })
@@ -1524,10 +1332,7 @@ router.patch(
   },
 )
 
-router.get('/candidatos', async (_request, response, next) => {
-=======
 router.get('/candidatos', requirePermission('solicitudes:ver'), async (request, response, next) => {
->>>>>>> a2b987ac4ed6d1e639692c07f54f76a1d76f62ce
   try {
     response.json(await requestsRepository.listCandidates(getRequestScope(request.user)))
   } catch (error) {
@@ -1535,9 +1340,8 @@ router.get('/candidatos', requirePermission('solicitudes:ver'), async (request, 
   }
 })
 
-<<<<<<< HEAD
 // Detalle de la carpeta privada asociada a una solicitud (metadatos, historial de avance y documentos)
-router.get('/solicitudes/:id/carpeta', async (request, response, next) => {
+router.get('/solicitudes/:id/carpeta', requireVisibleRequest, async (request, response, next) => {
   try {
     assertUuid(request.params.id)
 
@@ -1626,22 +1430,13 @@ router.get('/solicitudes/:id/carpeta', async (request, response, next) => {
         createdAt: doc.created_at,
       })),
     })
-=======
-router.get('/usuarios', requirePermission('usuarios:gestionar'), async (_request, response, next) => {
-  try {
-    response.json(await requestsRepository.listTeam())
->>>>>>> a2b987ac4ed6d1e639692c07f54f76a1d76f62ce
   } catch (error) {
     next(error)
   }
 })
 
-<<<<<<< HEAD
 // Descarga temporal (60s) del CV desde almacenamiento privado
-router.get('/solicitudes/:id/cv', async (request, response, next) => {
-=======
 router.get('/solicitudes/:id/cv', requirePermission('cv:ver'), async (request, response, next) => {
->>>>>>> a2b987ac4ed6d1e639692c07f54f76a1d76f62ce
   try {
     assertUuid(request.params.id)
 
@@ -1686,9 +1481,12 @@ router.get('/solicitudes/:id/cv', requirePermission('cv:ver'), async (request, r
   }
 })
 
-<<<<<<< HEAD
 // Descarga temporal (60s) de cualquier documento privado dentro de la carpeta de la solicitud
-router.get('/solicitudes/:id/documentos/:docId/descarga', async (request, response, next) => {
+router.get(
+  '/solicitudes/:id/documentos/:docId/descarga',
+  requirePermission('cv:ver'),
+  requireVisibleRequest,
+  async (request, response, next) => {
   try {
     assertUuid(request.params.id)
     assertUuid(request.params.docId)
@@ -1726,6 +1524,7 @@ router.get('/solicitudes/:id/documentos/:docId/descarga', async (request, respon
 router.post(
   '/solicitudes/:id/documentos',
   requireRole(ROLES.ADMIN, ROLES.ANALISTA, ROLES.EVALUADOR),
+  requireVisibleRequest,
   uploadExpediente.single('archivo'),
   async (request, response, next) => {
     let storagePath
@@ -1798,7 +1597,7 @@ router.post(
           nombre_archivo: safeFileName,
           mime_type: request.file.mimetype,
           size_bytes: request.file.size,
-          autorizacion_transcripcion: tipo === 'notas_entrevista' ? true : false,
+          autorizacion_transcripcion: tipo === 'notas_entrevista',
           subido_por: request.user.id,
         })
         .select('id,tipo,nombre_archivo,mime_type,size_bytes,autorizacion_transcripcion,created_at')
@@ -1830,10 +1629,7 @@ router.post(
   },
 )
 
-router.get('/plantillas', async (_request, response, next) => {
-=======
 router.get('/plantillas', requirePermission('plantillas:ver'), async (_request, response, next) => {
->>>>>>> a2b987ac4ed6d1e639692c07f54f76a1d76f62ce
   try {
     if (config.demoAccess) return response.json([])
 

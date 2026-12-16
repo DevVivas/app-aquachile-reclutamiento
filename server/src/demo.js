@@ -23,13 +23,13 @@ const requestId = (number) => `00000000-0000-4000-8000-0000000001${String(number
 
 // [candidato, cargo, familia de cargo, ¿asignada al evaluador?, días desde la solicitud, estado]
 const REQUESTS = [
-  ['Candidata Uno', 'Jefa de Planta', 'Operaciones y Logística', true, 1, 'En proceso'],
+  ['Candidata Uno', 'Jefa de Planta', 'Operaciones y Logística', true, 1, 'En evaluación'],
   ['Candidato Dos', 'Operario de Proceso', 'Operaciones y Logística', false, 2, 'Pendiente'],
   ['Candidata Tres', 'Contadora', 'Administración y Finanzas', true, 3, 'Pendiente'],
   ['Candidato Cuatro', 'Ejecutivo de Ventas', 'Comercial y Ventas', false, 5, 'Pendiente'],
-  ['Candidata Cinco', 'Desarrolladora Web', 'Tecnología e Informática', true, 8, 'Finalizada'],
-  ['Candidato Seis', 'Supervisor de Bodega', 'Operaciones y Logística', true, 12, 'Finalizada'],
-  ['Candidata Siete', 'Gerenta de Personas', 'Jefaturas y Gerencia', false, 15, 'En proceso'],
+  ['Candidata Cinco', 'Desarrolladora Web', 'Tecnología e Informática', true, 8, 'Completada'],
+  ['Candidato Seis', 'Supervisor de Bodega', 'Operaciones y Logística', true, 12, 'Completada'],
+  ['Candidata Siete', 'Gerenta de Personas', 'Jefaturas y Gerencia', false, 15, 'En evaluación'],
 ].map(([candidateName, jobTitle, jobFamily, assigned, daysAgo, status], index) => ({
   id: requestId(index + 1),
   candidateId: `demo-${index + 1}`,
@@ -58,6 +58,13 @@ export function listDemoUsers() {
   return USERS.map(({ code, nombre, rol }) => ({ id: code, nombre, rol }))
 }
 
+/** Equipo ficticio, con el formato de GET /admin/equipo. */
+export function listDemoMembers() {
+  return USERS.map(({ id, nombre, rol, area }) => ({
+    id, nombre, rol, email: '', area: area ?? 'Selección y Desarrollo', activo: true,
+  }))
+}
+
 /** Misma interfaz que el repositorio de Supabase (requestsRepository.js). */
 export const demoRepository = {
   async listRequests(scope) {
@@ -81,10 +88,6 @@ export const demoRepository = {
   async canSeeRequest(id, scope) {
     return REQUESTS.some((request) => request.id === id && isVisible(request, scope))
   },
-
-  async listTeam() {
-    return USERS.map(({ id, nombre, rol }) => ({ id, name: nombre, role: rol }))
-  },
 }
 
 // Lo que necesita archivos o escribir en Supabase no está disponible en la demo.
@@ -94,3 +97,19 @@ const unavailable = (_request, _response, next) => {
 }
 demoUnavailableRouter.post('/evaluaciones/iniciar', unavailable)
 demoUnavailableRouter.post('/auth/login', unavailable)
+demoUnavailableRouter.get(
+  ['/catalogo/publico', '/ofertas', '/ofertas/:id', '/postulaciones/seguimiento/:codigo'],
+  unavailable,
+)
+
+const DEMO_PATHS = [
+  /^\/(solicitudes|candidatos|plantillas|admin\/equipo)$/,
+  /^\/solicitudes\/[^/]+\/cv$/,
+  /^\/plantillas\/[^/]+\/descarga$/,
+]
+
+/** Deja pasar solo las consultas que tienen datos ficticios; el resto usaría Supabase. */
+export function demoRoutesOnly(request, response, next) {
+  const allowed = request.method === 'GET' && DEMO_PATHS.some((path) => path.test(request.path))
+  return allowed ? next() : unavailable(request, response, next)
+}

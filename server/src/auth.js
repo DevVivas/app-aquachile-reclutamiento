@@ -95,17 +95,18 @@ async function getUserFromAccessToken(accessToken) {
 async function loadProfile(userId) {
   const { data, error } = await supabase
     .from('profiles')
-    .select('nombre,rol')
+    .select('*')
     .eq('id', userId)
     .maybeSingle()
 
   if (error) throw error
-  return data
+  // Una cuenta desactivada desde Equipo pierde el acceso.
+  return data?.activo === false ? null : data
 }
 
 // Datos del usuario que recibe la interfaz (incluye sus permisos).
-function toPublicUser({ email, nombre, rol, demo = false }) {
-  return { email, nombre, rol, permisos: getPermissions(rol), demo }
+function toPublicUser({ id, email, nombre, rol, demo = false }) {
+  return { id, email, nombre, rol, permisos: getPermissions(rol), demo }
 }
 
 /**
@@ -147,7 +148,13 @@ export async function requireAuth(request, response, next) {
       throw new HttpError(403, 'Tu usuario no tiene acceso a esta aplicación.')
     }
 
-    request.user = { id: user.id, email: user.email, nombre: profile.nombre, rol: profile.rol }
+    request.user = {
+      id: user.id,
+      email: user.email,
+      nombre: profile.nombre,
+      rol: profile.rol,
+      area: profile.area,
+    }
     return next()
   } catch (error) {
     return next(error)
@@ -177,7 +184,7 @@ authRouter.post('/login', loginLimiter, async (request, response, next) => {
     }
 
     setSessionCookies(response, session)
-    response.json(toPublicUser({ email: session.user.email, ...profile }))
+    response.json(toPublicUser({ ...profile, email: session.user.email }))
   } catch (error) {
     next(error)
   }

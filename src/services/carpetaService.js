@@ -33,7 +33,7 @@ export async function getSolicitudCarpeta(solicitudId, { signal } = {}) {
     })
   } catch (error) {
     if (error?.name === 'AbortError') throw error
-    throw new Error(NETWORK_ERROR_MESSAGE)
+    throw new Error(NETWORK_ERROR_MESSAGE, { cause: error })
   }
   return parseJsonResponse(response)
 }
@@ -61,7 +61,7 @@ export async function getPublicPostulacionTracking(codigo, { signal } = {}) {
     )
   } catch (error) {
     if (error?.name === 'AbortError') throw error
-    throw new Error(NETWORK_ERROR_MESSAGE)
+    throw new Error(NETWORK_ERROR_MESSAGE, { cause: error })
   }
 
   let payload = null

@@ -20,7 +20,7 @@ it('el acceso simulado no puede activarse en producción', () => {
 it('sin acceso simulado exige las claves de Supabase', () => {
   const result = loadConfig({ DEMO_ACCESS: 'false' })
   assert.notEqual(result.status, 0)
-  assert.match(result.stderr, /Falta la variable de entorno SUPABASE_URL/)
+  assert.match(result.stderr, /Falta la variable de entorno obligatoria: SUPABASE_URL/)
 })
 
 it('con acceso simulado inicia sin claves de Supabase', () => {

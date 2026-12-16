@@ -7,7 +7,7 @@ SPA React 19 + Vite + Tailwind CSS 4 para solicitar evaluaciones psicolaborales 
 | `/` | Formulario público de solicitud y carga de CV |
 | `/login` | Inicio de sesión del personal autorizado |
 | `/admin` | Panel según el rol (requiere sesión): administración, evaluador o panel general |
-| `/admin/equipo` | Equipo, roles y casos abiertos de cada persona (solo `admin`) |
+| `/admin/equipo` | Equipo, roles y bitácora (`admin` y `analista`; solo `admin` modifica) |
 | `/admin/tutorial` | Tutorial del rol: evaluador o jefatura. El contenido está en `src/pages/tutorial/tutorials.js` |
 
 ## Arquitectura
@@ -123,12 +123,12 @@ npm run lint
 npm run build
 npm --prefix server run lint
 npm --prefix server run build
-npm --prefix server test
+npm --prefix server run test:access
 ```
 
 ### Pruebas de la API
 
-`npm --prefix server test` prueba permisos por rol, acceso simulado, sesión y registro de errores. Usa el ejecutor incluido en Node y un Supabase simulado: no necesita claves, red ni dependencias. `npm --prefix server run test:coverage` agrega la cobertura.
+`npm --prefix server run test:access` prueba permisos por rol, acceso simulado, sesión y registro de errores. Usa el ejecutor incluido en Node y un Supabase simulado: no necesita claves, red ni dependencias. `npm --prefix server test` corre además las pruebas de validación con Vitest.
 
 ## Docker Compose
 
@@ -147,7 +147,7 @@ Compose fija `COOKIE_SECURE=false` porque corre en `http://localhost`. La interf
 - `POST /api/auth/login` (`{ email, password }`), `GET /api/auth/me`, `POST /api/auth/logout`. Con acceso simulado: `GET /api/auth/demo` y `POST /api/auth/demo` (`{ id }`).
 - Desde aquí, todas requieren sesión y el permiso del rol (403 si no lo tiene). `GET /api/solicitudes` → solicitudes descendentemente por fecha con las propiedades `id`, `candidateId`, `jobTitle`, `jobFamily`, `ownerId`, `owner`, `requestedAt` (`YYYY-MM-DD`) y `status`.
 - `GET /api/candidatos` → `{ id, name }[]`.
-- `GET /api/usuarios` → `{ id, name, role }[]`, solo `admin`.
+- `GET /api/admin/equipo` → miembros y bitácora, solo `admin` y `analista`.
 - `GET /api/solicitudes/:id/cv` → `{ "signedUrl": "..." }`, expira en 60 segundos.
 - `GET /api/plantillas` → `{ id, name, version }[]` y `GET /api/plantillas/:id/descarga` → `{ "signedUrl": "..." }`.
 

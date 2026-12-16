@@ -15,7 +15,7 @@ export async function getTeamAndNotifications({ signal } = {}) {
     response = await fetch('/api/admin/equipo', { signal })
   } catch (error) {
     if (error?.name === 'AbortError') throw error
-    throw new Error(NETWORK_ERROR_MESSAGE)
+    throw new Error(NETWORK_ERROR_MESSAGE, { cause: error })
   }
 
   const payload = await parseJsonSafe(response)

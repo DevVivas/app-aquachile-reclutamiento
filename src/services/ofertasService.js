@@ -13,7 +13,7 @@ async function requestJson(url, options = {}) {
     })
   } catch (error) {
     if (error?.name === 'AbortError') throw error
-    throw new Error(NETWORK_ERROR_MESSAGE)
+    throw new Error(NETWORK_ERROR_MESSAGE, { cause: error })
   }
 
   if (response.status === 401) {

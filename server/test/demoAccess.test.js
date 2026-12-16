@@ -78,10 +78,11 @@ describe('qué ve cada rol', () => {
     assert.ok(area.every(({ jobFamily }) => jobFamily === 'Operaciones y Logística'))
   })
 
-  it('solo el admin ve el equipo', async () => {
-    assert.equal((await api.get('/usuarios', as('ADM-001'))).status, 200)
-    for (const code of ['ANA-001', 'EVA-001', 'JEF-001']) {
-      assert.equal((await api.get('/usuarios', as(code))).status, 403, code)
+  it('solo admin y analista ven el equipo', async () => {
+    assert.equal((await api.get('/admin/equipo', as('ADM-001'))).status, 200)
+    assert.equal((await api.get('/admin/equipo', as('ANA-001'))).status, 200)
+    for (const code of ['EVA-001', 'JEF-001']) {
+      assert.equal((await api.get('/admin/equipo', as(code))).status, 403, code)
     }
   })
 
@@ -95,5 +96,11 @@ describe('qué ve cada rol', () => {
   it('plantillas: jefatura no accede', async () => {
     assert.equal((await api.get('/plantillas', as('EVA-001'))).status, 200)
     assert.equal((await api.get('/plantillas', as('JEF-001'))).status, 403)
+  })
+
+  it('lo que necesita Supabase responde 403 en vez de fallar', async () => {
+    for (const path of ['/ofertas', '/admin/ofertas', '/admin/reportes/resumen', `/solicitudes/${FIRST_REQUEST}/carpeta`]) {
+      assert.equal((await api.get(path, as('ADM-001'))).status, 403, path)
+    }
   })
 })

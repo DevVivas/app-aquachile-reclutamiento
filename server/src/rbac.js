@@ -28,7 +28,8 @@ export function requireRole(...allowedRoles) {
       return next(new HttpError(401, 'Debes iniciar sesión para acceder a este recurso.'))
     }
 
-    const userRole = normalizeRole(request.user.role)
+    // Sin normalizar: un rol desconocido no debe recibir los permisos de analista.
+    const userRole = request.user.rol
     if (!normalizedAllowed.includes(userRole)) {
       return next(
         new HttpError(
@@ -37,8 +38,6 @@ export function requireRole(...allowedRoles) {
         ),
       )
     }
-
-    request.user.role = userRole
     return next()
   }
 }

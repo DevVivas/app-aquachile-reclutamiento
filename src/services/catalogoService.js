@@ -31,7 +31,7 @@ export async function getPublicCatalog({ signal } = {}) {
     response = await fetch('/api/catalogo/publico', { signal })
   } catch (error) {
     if (error?.name === 'AbortError') throw error
-    throw new Error(NETWORK_ERROR_MESSAGE)
+    throw new Error(NETWORK_ERROR_MESSAGE, { cause: error })
   }
   return parseJsonResponse(response)
 }
@@ -42,7 +42,7 @@ export async function getAdminRubros({ signal } = {}) {
     response = await fetch('/api/admin/rubros', { signal })
   } catch (error) {
     if (error?.name === 'AbortError') throw error
-    throw new Error(NETWORK_ERROR_MESSAGE)
+    throw new Error(NETWORK_ERROR_MESSAGE, { cause: error })
   }
   return parseJsonResponse(response)
 }
@@ -81,7 +81,7 @@ export async function getAdminCatalogCargos({ signal } = {}) {
     response = await fetch('/api/admin/catalogo-cargos', { signal })
   } catch (error) {
     if (error?.name === 'AbortError') throw error
-    throw new Error(NETWORK_ERROR_MESSAGE)
+    throw new Error(NETWORK_ERROR_MESSAGE, { cause: error })
   }
   return parseJsonResponse(response)
 }

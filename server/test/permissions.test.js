@@ -19,7 +19,7 @@ describe('permisos por rol', () => {
   })
 
   it('jefatura es solo lectura y no accede a los CV', () => {
-    assert.deepEqual(getPermissions('jefatura'), ['solicitudes:ver'])
+    assert.deepEqual(getPermissions('jefatura'), ['solicitudes:ver', 'reportes:ver'])
   })
 
   it('un rol desconocido no tiene permisos', () => {

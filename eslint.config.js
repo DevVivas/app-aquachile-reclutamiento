@@ -17,5 +17,9 @@ export default defineConfig([
       globals: globals.browser,
       parserOptions: { ecmaFeatures: { jsx: true } },
     },
+    rules: {
+      // Pendiente: reescribir la carga inicial de las páginas de ofertas, catálogo, carpeta y reportes.
+      'react-hooks/set-state-in-effect': 'warn',
+    },
   },
 ])

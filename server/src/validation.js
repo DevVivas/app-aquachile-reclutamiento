@@ -7,6 +7,7 @@ const JOB_TITLE_MAX = 120
 const JOB_FAMILY_MAX = 100
 const NAME_PATTERN = /^[\p{L}][\p{L}\s'-]*$/u
 const JOB_TITLE_PATTERN = /^[\p{L}\d][\p{L}\d\s().,/-]*$/u
+// eslint-disable-next-line no-control-regex -- se buscan a propósito para rechazarlos
 const CONTROL_CHARS_PATTERN = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/
 
 const ALLOWED_MODALITIES = ['Presencial', 'Híbrido', 'Remoto', 'Turnos / Faena']

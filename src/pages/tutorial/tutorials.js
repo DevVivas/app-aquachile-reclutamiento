@@ -51,7 +51,7 @@ export const TUTORIALS = {
       },
       {
         title: 'Entiende los estados',
-        text: '“Pendiente” significa que la evaluación aún no comienza; “En proceso”, que se está realizando; y “Finalizada”, que ya terminó.',
+        text: '“Pendiente” significa que la evaluación aún no comienza; “En evaluación”, que se está realizando; “Completada”, que ya terminó; y “Descartada”, que la postulación no continuó.',
       },
       {
         title: 'Revisa quién está a cargo',
