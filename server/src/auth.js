@@ -1,11 +1,15 @@
 import { Router } from 'express'
 import { config } from './config.js'
+import { findDemoUser, listDemoUsers } from './demo.js'
 import { HttpError } from './errors.js'
+import { getPermissions } from './permissions.js'
 import { createRateLimiter } from './rateLimit.js'
 import { supabase } from './supabase.js'
 
 const ACCESS_COOKIE = 'aq_access'
 const REFRESH_COOKIE = 'aq_refresh'
+const DEMO_COOKIE = 'aq_demo'
+const DEMO_MAX_AGE_MS = 8 * 60 * 60 * 1000
 const REFRESH_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 const AUTH_TIMEOUT_MS = 10_000
 
@@ -54,6 +58,7 @@ function setSessionCookies(response, session) {
 function clearSessionCookies(response) {
   response.clearCookie(ACCESS_COOKIE, cookieOptions)
   response.clearCookie(REFRESH_COOKIE, cookieOptions)
+  response.clearCookie(DEMO_COOKIE, cookieOptions)
 }
 
 // Llama al endpoint de tokens de Supabase Auth (GoTrue) sin crear sesión en el cliente
@@ -98,6 +103,11 @@ async function loadProfile(userId) {
   return data
 }
 
+// Datos del usuario que recibe la interfaz (incluye sus permisos).
+function toPublicUser({ email, nombre, rol, demo = false }) {
+  return { email, nombre, rol, permisos: getPermissions(rol), demo }
+}
+
 /**
  * Exige sesión válida y un perfil autorizado en public.profiles.
  * Si el access token venció pero hay refresh token, renueva la sesión en silencio.
@@ -105,6 +115,14 @@ async function loadProfile(userId) {
 export async function requireAuth(request, response, next) {
   try {
     const cookies = parseCookies(request.headers.cookie)
+
+    if (config.demoAccess) {
+      const demoUser = findDemoUser(cookies[DEMO_COOKIE])
+      if (!demoUser) throw new HttpError(401, 'Debes iniciar sesión.')
+      request.user = demoUser
+      return next()
+    }
+
     let user = cookies[ACCESS_COOKIE]
       ? await getUserFromAccessToken(cookies[ACCESS_COOKIE])
       : null
@@ -130,9 +148,9 @@ export async function requireAuth(request, response, next) {
     }
 
     request.user = { id: user.id, email: user.email, nombre: profile.nombre, rol: profile.rol }
-    next()
+    return next()
   } catch (error) {
-    next(error)
+    return next(error)
   }
 }
 
@@ -159,21 +177,38 @@ authRouter.post('/login', loginLimiter, async (request, response, next) => {
     }
 
     setSessionCookies(response, session)
-    response.json({ email: session.user.email, nombre: profile.nombre, rol: profile.rol })
+    response.json(toPublicUser({ email: session.user.email, ...profile }))
   } catch (error) {
     next(error)
   }
 })
 
 authRouter.get('/me', requireAuth, (request, response) => {
-  const { email, nombre, rol } = request.user
-  response.json({ email, nombre, rol })
+  response.json(toPublicUser(request.user))
+})
+
+// Acceso simulado: la interfaz pregunta si está activo para mostrar los ID de prueba.
+authRouter.get('/demo', (_request, response) => {
+  response.json({
+    enabled: config.demoAccess,
+    users: config.demoAccess ? listDemoUsers() : [],
+  })
+})
+
+authRouter.post('/demo', (request, response, next) => {
+  if (!config.demoAccess) return next(new HttpError(404, 'Ruta no encontrada.'))
+
+  const user = findDemoUser(request.body?.id)
+  if (!user) return next(new HttpError(401, 'Ese ID de prueba no existe.'))
+
+  response.cookie(DEMO_COOKIE, user.code, { ...cookieOptions, maxAge: DEMO_MAX_AGE_MS })
+  return response.json(toPublicUser(user))
 })
 
 authRouter.post('/logout', async (request, response, next) => {
   try {
     const accessToken = parseCookies(request.headers.cookie)[ACCESS_COOKIE]
-    if (accessToken) {
+    if (accessToken && !config.demoAccess) {
       try {
         await supabase.auth.admin.signOut(accessToken, 'local')
       } catch {

@@ -8,11 +8,11 @@ export async function getSession({ signal } = {}) {
   return response.json()
 }
 
-export async function login(email, password) {
-  const response = await fetch('/api/auth/login', {
+async function postCredentials(url, credentials) {
+  const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify(credentials),
   })
 
   let payload = null
@@ -26,6 +26,21 @@ export async function login(email, password) {
     throw new Error(payload?.error || 'No fue posible iniciar sesión.')
   }
   return payload
+}
+
+export function login(email, password) {
+  return postCredentials('/api/auth/login', { email, password })
+}
+
+/** Indica si el acceso simulado está activo y qué ID de prueba existen. */
+export async function getDemoAccess({ signal } = {}) {
+  const response = await fetch('/api/auth/demo', { signal })
+  if (!response.ok) return { enabled: false, users: [] }
+  return response.json()
+}
+
+export function loginDemo(id) {
+  return postCredentials('/api/auth/demo', { id })
 }
 
 export async function logout() {
