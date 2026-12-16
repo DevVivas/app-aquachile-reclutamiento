@@ -74,13 +74,20 @@ export default function FormularioPage() {
               onBlur={handleBlur}
             />
 
-            <FormField label="Familia del cargo" htmlFor="jobFamily">
+            <FormField
+              label="Familia del cargo"
+              htmlFor="jobFamily"
+              error={validationErrors.jobFamily}
+            >
               <select
                 id="jobFamily"
                 name="jobFamily"
                 required
                 value={formData.jobFamily}
                 onChange={handleInputChange}
+                onBlur={handleBlur}
+                aria-invalid={Boolean(validationErrors.jobFamily)}
+                aria-describedby={validationErrors.jobFamily ? 'jobFamily-feedback' : undefined}
                 className="form-input"
               >
                 <option value="" disabled>
@@ -111,7 +118,11 @@ export default function FormularioPage() {
               onBlur={handleBlur}
             />
 
-            <FormField label="Curriculum Vitae" htmlFor="cvFile">
+            <FormField
+              label="Curriculum Vitae"
+              htmlFor="cvFile"
+              error={validationErrors.cvFile}
+            >
               <div className="file-picker">
                 <input
                   id="cvFile"
@@ -121,14 +132,17 @@ export default function FormularioPage() {
                   required
                   accept=".pdf,.doc,.docx"
                   onChange={handleFileChange}
-                  aria-describedby="cvFile-help"
+                  aria-invalid={Boolean(validationErrors.cvFile)}
+                  aria-describedby={
+                    validationErrors.cvFile ? 'cvFile-help cvFile-feedback' : 'cvFile-help'
+                  }
                   className="file-picker-input"
                 />
                 <label className="file-picker-button" htmlFor="cvFile">
                   Seleccionar archivo
                 </label>
                 <p id="cvFile-help" aria-live="polite" className="file-picker-name">
-                  {formData.cvFile?.name ?? 'PDF o Word, ningún archivo seleccionado'}
+                  {formData.cvFile?.name ?? 'PDF o Word de hasta 10 MB, ningún archivo seleccionado'}
                 </p>
               </div>
             </FormField>

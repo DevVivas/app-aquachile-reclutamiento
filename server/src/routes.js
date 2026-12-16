@@ -8,9 +8,13 @@ import { HttpError } from './errors.js'
 import { hasValidSignature } from './fileSignature.js'
 import { createRateLimiter } from './rateLimit.js'
 import { supabase } from './supabase.js'
+import {
+  validateCandidateName,
+  validateJobFamilyName,
+  validateJobTitle,
+} from './validation.js'
 
 const MAX_CV_BYTES = 10 * 1024 * 1024
-const MAX_TEXT_LENGTH = 120
 const SIGNED_URL_SECONDS = 60
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const ACCEPTED_CV_TYPES = {
@@ -29,17 +33,6 @@ const submitLimiter = createRateLimiter({
   max: 30,
   message: 'Demasiadas solicitudes desde esta red. Intenta nuevamente más tarde.',
 })
-
-function requireText(value, label) {
-  if (typeof value !== 'string' || !value.trim()) {
-    throw new HttpError(400, `El campo ${label} es obligatorio.`)
-  }
-  const text = value.trim()
-  if (text.length > MAX_TEXT_LENGTH) {
-    throw new HttpError(400, `El campo ${label} no puede superar ${MAX_TEXT_LENGTH} caracteres.`)
-  }
-  return text
-}
 
 function assertUuid(value) {
   if (!UUID_PATTERN.test(value)) {
@@ -108,9 +101,9 @@ router.post(
 
     try {
       const body = request.body ?? {}
-      const candidateName = requireText(body.candidateName, 'candidateName')
-      const jobFamily = requireText(body.jobFamily, 'jobFamily')
-      const jobTitle = requireText(body.jobTitle, 'jobTitle')
+      const candidateName = validateCandidateName(body.candidateName)
+      const jobFamily = validateJobFamilyName(body.jobFamily)
+      const jobTitle = validateJobTitle(body.jobTitle)
       validateCv(request.file)
       await assertJobFamilyExists(jobFamily)
 
