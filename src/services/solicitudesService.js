@@ -1,6 +1,17 @@
+const SESSION_EXPIRED_EVENT = 'aquachile:session-expired'
+
+/**
+ * Avisa cuando la API responde 401 (sesión vencida). Devuelve la función para dejar de escuchar.
+ */
+export function onSessionExpired(listener) {
+  window.addEventListener(SESSION_EXPIRED_EVENT, listener)
+  return () => window.removeEventListener(SESSION_EXPIRED_EVENT, listener)
+}
+
 async function getJson(url, signal) {
   const response = await fetch(url, { signal })
   if (response.status === 401) {
+    window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
     throw new Error('Tu sesión expiró. Vuelve a iniciar sesión.')
   }
   let payload

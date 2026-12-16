@@ -6,6 +6,35 @@ import { config } from './config.js'
 import { HttpError } from './errors.js'
 import { router } from './routes.js'
 
+const logDateFormatter = new Intl.DateTimeFormat('sv-SE', {
+  dateStyle: 'short',
+  timeStyle: 'medium',
+  timeZone: 'America/Santiago',
+})
+
+function describeError(error) {
+  if (error instanceof HttpError) return 'Servicio externo no disponible'
+  if (/fetch failed/i.test(error?.message ?? '')) return 'Sin conexión con Supabase'
+  if (/^Storage/.test(error?.name ?? '')) return 'Error de Storage'
+  if (/^(PGRST\w+|[0-9A-Z]{5})$/.test(error?.code ?? '')) return 'Error de base de datos'
+  return `Error inesperado (${error?.name ?? 'desconocido'})`
+}
+
+// No registra error.message ni el cuerpo de la solicitud: pueden contener datos de postulantes.
+function logServerError(error, request, status) {
+  const timestamp = logDateFormatter.format(new Date())
+  const route = request.originalUrl.split('?')[0].slice(0, 200)
+  const code = error?.code || error?.statusCode
+  // Primera línea propia del stack (archivo:línea), sin el mensaje del error.
+  const location = /[\\/]src[\\/]([\w.-]+\.js:\d+)/.exec(error?.stack ?? '')?.[1]
+
+  console.error(
+    `[${timestamp}] ${request.method} ${route} → ${status} | ${describeError(error)}`
+      + (code ? ` | código ${code}` : '')
+      + (location ? ` | ${location}` : ''),
+  )
+}
+
 const app = express()
 
 app.disable('x-powered-by')
@@ -47,7 +76,7 @@ app.use((_request, _response, next) => {
   next(new HttpError(404, 'Ruta no encontrada.'))
 })
 
-app.use((error, _request, response, _next) => {
+app.use((error, request, response, _next) => {
   if (error instanceof multer.MulterError) {
     const status = error.code === 'LIMIT_FILE_SIZE' ? 413 : 400
     const message = error.code === 'LIMIT_FILE_SIZE'
@@ -57,15 +86,18 @@ app.use((error, _request, response, _next) => {
   }
 
   if (error instanceof HttpError) {
+    if (error.status >= 500) logServerError(error, request, error.status)
     return response.status(error.status).json({ error: error.message })
   }
 
   // Errores de cliente de body-parser (JSON mal formado, cuerpo demasiado grande, etc.).
   if (Number.isInteger(error?.status) && error.status >= 400 && error.status < 500) {
+    // Los de body-parser traen `type`; el resto viene de un servicio externo (p. ej. Storage).
+    if (!error.type) logServerError(error, request, error.status)
     return response.status(error.status).json({ error: 'La solicitud no es válida.' })
   }
 
-  console.error('Error interno procesando una solicitud API.')
+  logServerError(error, request, 500)
   return response.status(500).json({ error: 'Error interno del servidor.' })
 })
 

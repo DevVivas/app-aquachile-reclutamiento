@@ -4,7 +4,7 @@ import { useAuth } from '@/auth/useAuth.js'
 import { ROUTES } from '@/constants/routes.js'
 
 export default function LoginPage() {
-  const { status, login } = useAuth()
+  const { status, sessionExpired, login } = useAuth()
   const location = useLocation()
   const [form, setForm] = useState({ email: '', password: '' })
   const [submitting, setSubmitting] = useState(false)
@@ -54,6 +54,15 @@ export default function LoginPage() {
               Ingresa con tu cuenta para gestionar las solicitudes.
             </p>
           </header>
+
+          {sessionExpired && !error && (
+            <p
+              role="status"
+              className="mb-6 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900"
+            >
+              Tu sesión venció, vuelve a ingresar.
+            </p>
+          )}
 
           {error && (
             <p
@@ -121,7 +130,7 @@ export default function LoginPage() {
         </section>
       </main>
       <footer className="landscape-footer">
-        <img src="/paisaje.png" alt="" aria-hidden="true" className="block h-auto w-full" />
+        <img src="/paisaje.webp" alt="" aria-hidden="true" className="block h-auto w-full" />
         <img src="/barra.png" alt="" aria-hidden="true" className="landscape-footer-bar" />
       </footer>
     </div>
