@@ -2,12 +2,17 @@ import { Link } from 'react-router-dom'
 import StatusBadge from './StatusBadge.jsx'
 import { formatDate } from '@/utils/formatDate.js'
 
+<<<<<<< HEAD
 export default function RequestsTable({ requests, candidatesById }) {
+=======
+export default function RequestsTable({ requests, candidateById, hasAny, showOwner = true }) {
+>>>>>>> a2b987ac4ed6d1e639692c07f54f76a1d76f62ce
   return (
     <div className="table-scroll">
       <table>
         <thead>
           <tr>
+<<<<<<< HEAD
             <th>Código carpeta</th>
             <th>Candidato</th>
             <th>Cargo</th>
@@ -16,6 +21,14 @@ export default function RequestsTable({ requests, candidatesById }) {
             <th>Fecha</th>
             <th>Estado</th>
             <th>Carpeta privada</th>
+=======
+            <th scope="col">Candidato</th>
+            <th scope="col">Cargo</th>
+            <th scope="col">Familia de cargo</th>
+            {showOwner && <th scope="col">Responsable</th>}
+            <th scope="col">Fecha de solicitud</th>
+            <th scope="col">Estado</th>
+>>>>>>> a2b987ac4ed6d1e639692c07f54f76a1d76f62ce
           </tr>
         </thead>
         <tbody>
@@ -29,7 +42,11 @@ export default function RequestsTable({ requests, candidatesById }) {
               <td>{candidatesById[request.candidateId] ?? 'Sin nombre'}</td>
               <td>{request.jobTitle}</td>
               <td>{request.jobFamily}</td>
+<<<<<<< HEAD
               <td>{request.owner ?? 'Sin asignar'}</td>
+=======
+              {showOwner && <td>{request.owner || 'Sin asignar'}</td>}
+>>>>>>> a2b987ac4ed6d1e639692c07f54f76a1d76f62ce
               <td>{formatDate(request.requestedAt)}</td>
               <td><StatusBadge status={request.status} /></td>
               <td>

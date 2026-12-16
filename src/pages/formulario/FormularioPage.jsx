@@ -327,7 +327,7 @@ export default function FormularioPage() {
         </button>
       </dialog>
       <footer className="landscape-footer">
-        <img src="/paisaje.png" alt="" aria-hidden="true" className="block h-auto w-full" />
+        <img src="/paisaje.webp" alt="" aria-hidden="true" className="block h-auto w-full" />
         <img src="/barra.png" alt="" aria-hidden="true" className="landscape-footer-bar" />
       </footer>
     </div>
