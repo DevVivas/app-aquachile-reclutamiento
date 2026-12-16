@@ -123,7 +123,12 @@ npm run lint
 npm run build
 npm --prefix server run lint
 npm --prefix server run build
+npm --prefix server test
 ```
+
+### Pruebas de la API
+
+`npm --prefix server test` prueba permisos por rol, acceso simulado, sesión y registro de errores. Usa el ejecutor incluido en Node y un Supabase simulado: no necesita claves, red ni dependencias. `npm --prefix server run test:coverage` agrega la cobertura.
 
 ## Docker Compose
 
@@ -154,7 +159,7 @@ Los errores de la API se responden como JSON `{ "error": "mensaje" }`. Los detal
 - Deduplicación de candidatos: cada envío crea un candidato nuevo (no se captura RUT/correo).
 - Pantalla de detalle de solicitud (descarga de CV y plantillas) y asignación de responsable desde la UI: la API ya lo soporta.
 - El limitador de frecuencia es en memoria (una instancia). Si escalas a varias, usa un almacén compartido.
-- Pruebas automatizadas. Plan sugerido: pruebas de validación multipart y tamaño/tipo de archivo; pruebas de persistencia y limpieza ante fallas usando un proyecto Supabase efímero; pruebas de endpoints/contrato; luego pruebas de componente de carga/error/reintento del dashboard.
+- Pruebas automatizadas del frontend, del envío de archivos y contra un proyecto Supabase de prueba.
 
 ## Despliegue en Render (USA)
 
