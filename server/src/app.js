@@ -80,7 +80,7 @@ app.use((error, request, response, _next) => {
   if (error instanceof multer.MulterError) {
     const status = error.code === 'LIMIT_FILE_SIZE' ? 413 : 400
     const message = error.code === 'LIMIT_FILE_SIZE'
-      ? 'El CV no puede superar los 10 MB.'
+      ? 'El archivo supera el tamaño máximo permitido.'
       : 'La solicitud multipart no es válida.'
     return response.status(status).json({ error: message })
   }

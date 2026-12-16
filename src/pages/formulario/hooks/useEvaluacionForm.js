@@ -1,24 +1,51 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { iniciarEvaluacion } from '@/services/evaluacionesService.js'
 import {
   capitalizeJobTitle,
   capitalizeName,
   INITIAL_FORM_STATE,
   validateCandidateName,
+  validateCvFile,
+  validateJobFamily,
   validateJobTitle,
 } from '../constants.js'
 
-export function useEvaluacionForm() {
-  const [formData, setFormData] = useState(INITIAL_FORM_STATE)
+export function useEvaluacionForm(linkedOffer = null) {
+  const [formData, setFormData] = useState(() => ({
+    ...INITIAL_FORM_STATE,
+    jobFamily: linkedOffer?.familiaCargo ?? INITIAL_FORM_STATE.jobFamily,
+    jobTitle: linkedOffer?.cargo ?? INITIAL_FORM_STATE.jobTitle,
+  }))
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState(null)
   const [touched, setTouched] = useState({})
   const [submitted, setSubmitted] = useState(false)
   const [success, setSuccess] = useState(false)
+  const [createdFolder, setCreatedFolder] = useState(null)
+  const [rejectedFile, setRejectedFile] = useState(null)
   const fileInputRef = useRef(null)
+
+  useEffect(() => {
+    if (!linkedOffer) return
+    setFormData((prev) => ({
+      ...prev,
+      jobFamily: linkedOffer.familiaCargo,
+      jobTitle: linkedOffer.cargo,
+    }))
+  }, [linkedOffer])
+
+  const clearFileInput = () => {
+    if (fileInputRef.current) {
+      fileInputRef.current.value = ''
+    }
+  }
 
   const handleInputChange = (e) => {
     const { name, value } = e.target
+    if (linkedOffer && (name === 'jobFamily' || name === 'jobTitle')) {
+      return
+    }
+
     const normalizedValue =
       name === 'candidateName'
         ? capitalizeName(value)
@@ -35,72 +62,89 @@ export function useEvaluacionForm() {
 
   const handleFileChange = (e) => {
     const file = e.target.files[0]
-    if (file) {
-      setFormData((prev) => ({ ...prev, cvFile: file }))
+    if (!file) return
+
+    setTouched((prev) => ({ ...prev, cvFile: true }))
+
+    if (validateCvFile(file)) {
+      setFormData((prev) => ({ ...prev, cvFile: null }))
+      clearFileInput()
+      setMessage(null)
+      setRejectedFile(file)
+      return
     }
+
+    setRejectedFile(null)
+    setFormData((prev) => ({ ...prev, cvFile: file }))
+  }
+
+  const fieldErrors = {
+    candidateName: validateCandidateName(formData.candidateName),
+    jobFamily: validateJobFamily(formData.jobFamily),
+    jobTitle: validateJobTitle(formData.jobTitle),
+    cvFile: validateCvFile(formData.cvFile ?? rejectedFile),
   }
 
   const handleSubmit = async (e) => {
     e.preventDefault()
     setSubmitted(true)
+    setMessage(null)
 
-    const nameError = validateCandidateName(formData.candidateName)
-    const titleError = validateJobTitle(formData.jobTitle)
-    if (nameError || titleError) {
-      return
-    }
-
-    if (!formData.jobFamily || !formData.cvFile) {
-      setMessage({
-        type: 'error',
-        text: 'Completa todos los campos y adjunta el CV del candidato.',
-      })
+    if (Object.values(fieldErrors).some(Boolean)) {
       return
     }
 
     setLoading(true)
-    setMessage(null)
 
     try {
-      await iniciarEvaluacion(formData)
+      const result = await iniciarEvaluacion({
+        ...formData,
+        ofertaId: linkedOffer?.id ?? null,
+      })
 
+      setCreatedFolder(result ?? null)
       setSuccess(true)
-      setFormData(INITIAL_FORM_STATE)
+      setFormData({
+        ...INITIAL_FORM_STATE,
+        jobFamily: linkedOffer?.familiaCargo ?? INITIAL_FORM_STATE.jobFamily,
+        jobTitle: linkedOffer?.cargo ?? INITIAL_FORM_STATE.jobTitle,
+      })
+      setRejectedFile(null)
       setTouched({})
       setSubmitted(false)
-      if (fileInputRef.current) {
-        fileInputRef.current.value = ''
-      }
-    } catch {
+      clearFileInput()
+    } catch (error) {
       setMessage({
         type: 'error',
-        text: 'Ocurrió un error al enviar la evaluación. Intenta nuevamente.',
+        text: error.message || 'Ocurrió un error al enviar la evaluación. Intenta nuevamente.',
       })
     } finally {
       setLoading(false)
     }
   }
 
+  const showError = (field) => (touched[field] || submitted ? fieldErrors[field] : '')
+
   return {
     formData,
     loading,
     message,
     success,
+    createdFolder,
     fileInputRef,
     handleInputChange,
     handleBlur,
     handleFileChange,
     handleSubmit,
-    closeSuccess: () => setSuccess(false),
+    closeSuccess: () => {
+      setSuccess(false)
+      setCreatedFolder(null)
+    },
     validationErrors: {
-      candidateName:
-        touched.candidateName || submitted
-          ? validateCandidateName(formData.candidateName)
-          : '',
-      jobTitle:
-        touched.jobTitle || submitted
-          ? validateJobTitle(formData.jobTitle)
-          : '',
+      candidateName: showError('candidateName'),
+      jobFamily: showError('jobFamily'),
+      jobTitle: showError('jobTitle'),
+      cvFile: showError('cvFile'),
     },
   }
 }

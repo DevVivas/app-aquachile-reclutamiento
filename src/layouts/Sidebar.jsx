@@ -26,8 +26,25 @@ export default function Sidebar() {
       </Link>
       <nav aria-label="Navegación principal">
         <NavLink className={navLinkClassName} to={ROUTES.ADMIN} end>
+<<<<<<< HEAD
+          <span className="nav-indicator" aria-hidden="true" />
+          Panel principal
+        </NavLink>
+        <NavLink className={navLinkClassName} to={ROUTES.ADMIN_OFFERS}>
+          <span className="nav-indicator" aria-hidden="true" />
+          Ofertas laborales
+        </NavLink>
+        <NavLink className={navLinkClassName} to={ROUTES.HOME} end>
+          <span className="nav-indicator" aria-hidden="true" />
+          Portal público
+        </NavLink>
+        <NavLink className={navLinkClassName} to={ROUTES.APPLY} end>
+          <span className="nav-indicator" aria-hidden="true" />
+          Nueva solicitud
+=======
           <Icon name="panel" />
           {HOME_LABELS[user?.rol] ?? 'Panel principal'}
+>>>>>>> a2b987ac4ed6d1e639692c07f54f76a1d76f62ce
         </NavLink>
         {can('usuarios:gestionar') && (
           <NavLink className={navLinkClassName} to={ROUTES.TEAM}>
