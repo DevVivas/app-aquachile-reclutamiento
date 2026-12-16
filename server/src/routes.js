@@ -4,9 +4,12 @@ import { Router } from 'express'
 import multer from 'multer'
 import { authRouter, requireAuth } from './auth.js'
 import { config } from './config.js'
+import { demoUnavailableRouter } from './demo.js'
 import { HttpError } from './errors.js'
 import { hasValidSignature } from './fileSignature.js'
+import { getRequestScope, requirePermission } from './permissions.js'
 import { createRateLimiter } from './rateLimit.js'
+import { requestsRepository } from './requestsRepository.js'
 import { supabase } from './supabase.js'
 
 const MAX_CV_BYTES = 10 * 1024 * 1024
@@ -98,6 +101,8 @@ router.get('/health', (_request, response) => {
   response.status(200).json({ status: 'ok' })
 })
 
+if (config.demoAccess) router.use(demoUnavailableRouter)
+
 // Público: formulario de solicitud (con límite de frecuencia por IP).
 router.post(
   '/evaluaciones/iniciar',
@@ -147,51 +152,40 @@ router.post(
 
 router.use('/auth', authRouter)
 
-// Desde aquí, todo requiere sesión y un perfil autorizado.
+// Desde aquí, todo requiere sesión y un perfil autorizado. Los permisos por rol viven en permissions.js.
 router.use(requireAuth)
 
-router.get('/solicitudes', async (_request, response, next) => {
+router.get('/solicitudes', requirePermission('solicitudes:ver'), async (request, response, next) => {
   try {
-    const { data, error } = await supabase
-      .from('solicitudes')
-      .select('id,candidato_id,cargo,familia_cargo,estado,created_at,responsable:profiles(nombre)')
-      .order('created_at', { ascending: false })
-      .limit(500)
-
-    if (error) throw error
-
-    response.json(data.map((solicitud) => ({
-      id: solicitud.id,
-      candidateId: solicitud.candidato_id,
-      jobTitle: solicitud.cargo,
-      jobFamily: solicitud.familia_cargo,
-      owner: solicitud.responsable?.nombre ?? null,
-      requestedAt: solicitud.created_at.slice(0, 10),
-      status: solicitud.estado,
-    })))
+    response.json(await requestsRepository.listRequests(getRequestScope(request.user)))
   } catch (error) {
     next(error)
   }
 })
 
-router.get('/candidatos', async (_request, response, next) => {
+router.get('/candidatos', requirePermission('solicitudes:ver'), async (request, response, next) => {
   try {
-    const { data, error } = await supabase
-      .from('candidatos')
-      .select('id,nombre')
-      .order('created_at', { ascending: false })
-      .limit(500)
-
-    if (error) throw error
-    response.json(data.map(({ id, nombre }) => ({ id, name: nombre })))
+    response.json(await requestsRepository.listCandidates(getRequestScope(request.user)))
   } catch (error) {
     next(error)
   }
 })
 
-router.get('/solicitudes/:id/cv', async (request, response, next) => {
+router.get('/solicitudes/:id/cv', requirePermission('cv:ver'), async (request, response, next) => {
   try {
     assertUuid(request.params.id)
+
+    // Fuera del alcance del rol responde igual que si no existiera.
+    const visible = await requestsRepository.canSeeRequest(
+      request.params.id,
+      getRequestScope(request.user),
+    )
+    if (!visible) {
+      throw new HttpError(404, 'No se encontró el CV de esta solicitud.')
+    }
+    if (config.demoAccess) {
+      throw new HttpError(404, 'Las solicitudes de prueba no tienen CV.')
+    }
 
     const { data: documento, error: documentError } = await supabase
       .from('documentos')
@@ -216,8 +210,10 @@ router.get('/solicitudes/:id/cv', async (request, response, next) => {
   }
 })
 
-router.get('/plantillas', async (_request, response, next) => {
+router.get('/plantillas', requirePermission('plantillas:ver'), async (_request, response, next) => {
   try {
+    if (config.demoAccess) return response.json([])
+
     const { data, error } = await supabase
       .from('plantillas')
       .select('id,nombre,version')
@@ -225,15 +221,16 @@ router.get('/plantillas', async (_request, response, next) => {
       .order('nombre', { ascending: true })
 
     if (error) throw error
-    response.json(data.map(({ id, nombre, version }) => ({ id, name: nombre, version })))
+    return response.json(data.map(({ id, nombre, version }) => ({ id, name: nombre, version })))
   } catch (error) {
-    next(error)
+    return next(error)
   }
 })
 
-router.get('/plantillas/:id/descarga', async (request, response, next) => {
+router.get('/plantillas/:id/descarga', requirePermission('plantillas:ver'), async (request, response, next) => {
   try {
     assertUuid(request.params.id)
+    if (config.demoAccess) throw new HttpError(404, 'No se encontró la plantilla.')
 
     const { data: plantilla, error: templateError } = await supabase
       .from('plantillas')

@@ -1,13 +1,12 @@
 import { createClient } from '@supabase/supabase-js'
 import { config } from './config.js'
 
-export const supabase = createClient(
-  config.supabaseUrl,
-  config.supabaseServiceRoleKey,
-  {
-    auth: {
-      autoRefreshToken: false,
-      persistSession: false,
-    },
-  },
-)
+// Con acceso simulado no hay cliente: ninguna ruta de la demo llega a Supabase.
+export const supabase = config.demoAccess
+  ? null
+  : createClient(config.supabaseUrl, config.supabaseServiceRoleKey, {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+      },
+    })

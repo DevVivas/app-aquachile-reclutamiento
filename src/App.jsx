@@ -16,7 +16,7 @@ export default function App() {
         <Route path={ROUTES.LOGIN} element={<LoginPage />} />
 
         {/* Interno: dashboard de gestión (requiere sesión) */}
-        <Route element={<RequireAuth />}>
+        <Route element={<RequireAuth permission="solicitudes:ver" />}>
           <Route path={ROUTES.ADMIN} element={<AdminLayout />}>
             <Route index element={<DashboardPage />} />
           </Route>

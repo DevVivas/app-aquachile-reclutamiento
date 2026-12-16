@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   getSession,
   login as loginRequest,
+  loginDemo as loginDemoRequest,
   logout as logoutRequest,
 } from '@/services/authService.js'
 import { onSessionExpired } from '@/services/solicitudesService.js'
@@ -41,6 +42,11 @@ export default function AuthProvider({ children }) {
     setState({ status: 'authenticated', user })
   }, [])
 
+  const loginDemo = useCallback(async (id) => {
+    const user = await loginDemoRequest(id)
+    setState({ status: 'authenticated', user })
+  }, [])
+
   const logout = useCallback(async () => {
     try {
       await logoutRequest()
@@ -49,7 +55,16 @@ export default function AuthProvider({ children }) {
     }
   }, [])
 
-  const value = useMemo(() => ({ ...state, login, logout }), [state, login, logout])
+  const value = useMemo(
+    () => ({
+      ...state,
+      can: (permission) => Boolean(state.user?.permisos?.includes(permission)),
+      login,
+      loginDemo,
+      logout,
+    }),
+    [state, login, loginDemo, logout],
+  )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

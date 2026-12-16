@@ -24,6 +24,23 @@ SPA React 19 + Vite + Tailwind CSS 4 para solicitar evaluaciones psicolaborales 
 
 Supabase Auth con correo y contraseña. La API inicia sesión contra Supabase y guarda la sesión en cookies `httpOnly`, `SameSite=Strict` (el navegador nunca ve los tokens). Todas las rutas de lectura exigen sesión **y** una fila en `public.profiles`; un usuario de Auth sin perfil no puede entrar. El formulario público (`POST /api/evaluaciones/iniciar`) sigue abierto, con límite de 30 envíos por hora por IP, validación de campos, familia, tipo y firma del archivo.
 
+### Roles y permisos
+
+Se definen en un solo archivo, `server/src/permissions.js`. La API los valida en cada ruta y se los entrega a la interfaz al iniciar sesión.
+
+| Rol | Solicitudes que ve | CV | Plantillas | Nueva solicitud |
+| --- | --- | --- | --- | --- |
+| `admin` | Todas | Sí | Sí | Sí |
+| `analista` | Todas | Sí | Sí | Sí |
+| `evaluador` | Solo las asignadas | Solo de las asignadas | Sí | No |
+| `jefatura` | Solo las de su área | No | No | No |
+
+La base de datos todavía acepta solo `admin` y `analista`. Para usar `evaluador` y `jefatura` con cuentas reales falta una migración que amplíe `profiles.rol` y agregue el área de la jefatura, y que `requireAuth` lea esa área.
+
+### Acceso simulado (solo desarrollo)
+
+Con `DEMO_ACCESS=true` en `.env`, la API funciona **sin Supabase**: usa datos ficticios y `/login` permite entrar con un ID de prueba (`ADM-001`, `ANA-001`, `EVA-001` o `JEF-001`). El ingreso con contraseña y el envío del formulario quedan deshabilitados. La API no inicia si está activo con `NODE_ENV=production`, así que tampoco funciona con Docker Compose.
+
 ## Crear y preparar Supabase
 
 1. Crea el proyecto en **East US (North Virginia)** (`us-east-1`), la misma zona que Render *Virginia*. La región no se puede cambiar después.
@@ -57,6 +74,7 @@ Copia `.env.example` a `.env` y completa, sin subir el archivo `.env`:
 
 | Variable | Descripción | Predeterminado |
 | --- | --- | --- |
+| `DEMO_ACCESS` | Acceso simulado sin Supabase, solo para desarrollo | `false` |
 | `SUPABASE_URL` | URL del proyecto Supabase | Obligatoria |
 | `SUPABASE_SERVICE_ROLE_KEY` | Clave de servicio de Supabase, solo para la API | Obligatoria |
 | `SUPABASE_ANON_KEY` | Clave pública, solo para iniciar sesión en Supabase Auth | Obligatoria |
@@ -119,8 +137,8 @@ Compose fija `COOKIE_SECURE=false` porque corre en `http://localhost`. La interf
 
 - `GET /api/health` → `{ "status": "ok" }`.
 - `POST /api/evaluaciones/iniciar` → multipart con `candidateName`, `jobFamily`, `jobTitle` y `cv` (PDF/DOC/DOCX, hasta 10 MiB); responde `201 { "id": "..." }`.
-- `POST /api/auth/login` (`{ email, password }`), `GET /api/auth/me`, `POST /api/auth/logout`.
-- Desde aquí, todas requieren sesión. `GET /api/solicitudes` → solicitudes descendentemente por fecha con las propiedades `id`, `candidateId`, `jobTitle`, `jobFamily`, `owner`, `requestedAt` (`YYYY-MM-DD`) y `status`.
+- `POST /api/auth/login` (`{ email, password }`), `GET /api/auth/me`, `POST /api/auth/logout`. Con acceso simulado: `GET /api/auth/demo` y `POST /api/auth/demo` (`{ id }`).
+- Desde aquí, todas requieren sesión y el permiso del rol (403 si no lo tiene). `GET /api/solicitudes` → solicitudes descendentemente por fecha con las propiedades `id`, `candidateId`, `jobTitle`, `jobFamily`, `owner`, `requestedAt` (`YYYY-MM-DD`) y `status`.
 - `GET /api/candidatos` → `{ id, name }[]`.
 - `GET /api/solicitudes/:id/cv` → `{ "signedUrl": "..." }`, expira en 60 segundos.
 - `GET /api/plantillas` → `{ id, name, version }[]` y `GET /api/plantillas/:id/descarga` → `{ "signedUrl": "..." }`.

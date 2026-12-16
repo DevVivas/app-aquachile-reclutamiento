@@ -1,15 +1,28 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '@/auth/useAuth.js'
 import { ROUTES } from '@/constants/routes.js'
+import { getDemoAccess } from '@/services/authService.js'
+import DemoAccessForm from './components/DemoAccessForm.jsx'
 
 export default function LoginPage() {
-  const { status, sessionExpired, login } = useAuth()
+  const { status, sessionExpired, login, loginDemo } = useAuth()
   const location = useLocation()
   const [form, setForm] = useState({ email: '', password: '' })
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState(null)
   const [showPassword, setShowPassword] = useState(false)
+  const [demoUsers, setDemoUsers] = useState([])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    getDemoAccess({ signal: controller.signal })
+      .then(({ enabled, users }) => setDemoUsers(enabled ? users : []))
+      .catch(() => {
+        // Sin respuesta: se mantiene el ingreso normal.
+      })
+    return () => controller.abort()
+  }, [])
 
   const destination = location.state?.from || ROUTES.ADMIN
 
@@ -22,19 +35,25 @@ export default function LoginPage() {
     setForm((previous) => ({ ...previous, [name]: value }))
   }
 
-  const handleSubmit = async (event) => {
-    event.preventDefault()
+  const submit = async (signIn) => {
     setSubmitting(true)
     setError(null)
 
     try {
-      await login(form.email.trim(), form.password)
+      await signIn()
     } catch (loginError) {
       setError(loginError.message)
     } finally {
       setSubmitting(false)
     }
   }
+
+  const handleSubmit = (event) => {
+    event.preventDefault()
+    return submit(() => login(form.email.trim(), form.password))
+  }
+
+  const handleDemoSubmit = (id) => submit(() => loginDemo(id))
 
   return (
     <div className="formulario-background flex min-h-screen flex-col text-slate-900">
@@ -51,7 +70,9 @@ export default function LoginPage() {
               Acceso administración
             </h1>
             <p className="mt-1 text-sm text-[var(--ui-color-muted)]">
-              Ingresa con tu cuenta para gestionar las solicitudes.
+              {demoUsers.length > 0
+                ? 'Acceso simulado: entra con un ID de prueba. Todos los datos son ficticios.'
+                : 'Ingresa con tu cuenta para gestionar las solicitudes.'}
             </p>
           </header>
 
@@ -72,60 +93,64 @@ export default function LoginPage() {
             </p>
           )}
 
-          <form onSubmit={handleSubmit} aria-busy={submitting} className="flex flex-col gap-6">
-            <div>
-              <label htmlFor="email" className="field-label">
-                Correo
-              </label>
-              <input
-                id="email"
-                className="form-input"
-                type="email"
-                name="email"
-                autoComplete="username"
-                placeholder="nombre@empresa.cl"
-                value={form.email}
-                onChange={handleChange}
-                aria-invalid={Boolean(error)}
-                required
-              />
-            </div>
-
-            <div>
-              <label htmlFor="password" className="field-label">
-                Contraseña
-              </label>
-              <div className="validated-input-wrap">
+          {demoUsers.length > 0 ? (
+            <DemoAccessForm users={demoUsers} submitting={submitting} onSubmit={handleDemoSubmit} />
+          ) : (
+            <form onSubmit={handleSubmit} aria-busy={submitting} className="flex flex-col gap-6">
+              <div>
+                <label htmlFor="email" className="field-label">
+                  Correo
+                </label>
                 <input
-                  id="password"
+                  id="email"
                   className="form-input"
-                  type={showPassword ? 'text' : 'password'}
-                  name="password"
-                  autoComplete="current-password"
-                  value={form.password}
+                  type="email"
+                  name="email"
+                  autoComplete="username"
+                  placeholder="nombre@empresa.cl"
+                  value={form.email}
                   onChange={handleChange}
                   aria-invalid={Boolean(error)}
                   required
                 />
-                <button
-                  type="button"
-                  className="password-toggle"
-                  aria-pressed={showPassword}
-                  onClick={() => setShowPassword((visible) => !visible)}
-                >
-                  {showPassword ? 'Ocultar' : 'Mostrar'}
-                </button>
               </div>
-            </div>
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="ui-button-primary mt-2 w-full px-4 py-3.5 text-base"
-            >
-              {submitting ? 'Ingresando…' : 'Ingresar'}
-            </button>
-          </form>
+              <div>
+                <label htmlFor="password" className="field-label">
+                  Contraseña
+                </label>
+                <div className="validated-input-wrap">
+                  <input
+                    id="password"
+                    className="form-input"
+                    type={showPassword ? 'text' : 'password'}
+                    name="password"
+                    autoComplete="current-password"
+                    value={form.password}
+                    onChange={handleChange}
+                    aria-invalid={Boolean(error)}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="password-toggle"
+                    aria-pressed={showPassword}
+                    onClick={() => setShowPassword((visible) => !visible)}
+                  >
+                    {showPassword ? 'Ocultar' : 'Mostrar'}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="ui-button-primary mt-2 w-full px-4 py-3.5 text-base"
+              >
+                {submitting ? 'Ingresando…' : 'Ingresar'}
+              </button>
+            </form>
+          )}
         </section>
       </main>
       <footer className="landscape-footer">

@@ -1,12 +1,13 @@
 import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/auth/useAuth.js'
+import { ROLE_LABELS } from '@/constants/roles.js'
 import { ROUTES } from '@/constants/routes.js'
 
 const navLinkClassName = ({ isActive }) =>
   `nav-link${isActive ? ' nav-link-active' : ''}`
 
 export default function Sidebar() {
-  const { user, logout } = useAuth()
+  const { user, can, logout } = useAuth()
   const navigate = useNavigate()
 
   const handleLogout = async () => {
@@ -25,13 +26,21 @@ export default function Sidebar() {
           <span className="nav-indicator" aria-hidden="true" />
           Panel principal
         </NavLink>
-        <NavLink className={navLinkClassName} to={ROUTES.HOME} end>
-          <span className="nav-indicator" aria-hidden="true" />
-          Nueva solicitud
-        </NavLink>
+        {can('solicitudes:crear') && (
+          <NavLink className={navLinkClassName} to={ROUTES.HOME} end>
+            <span className="nav-indicator" aria-hidden="true" />
+            Nueva solicitud
+          </NavLink>
+        )}
       </nav>
       <div className="sidebar-caption">SESIÓN</div>
-      {user?.nombre && <p className="sidebar-user">{user.nombre}</p>}
+      {user?.nombre && (
+        <p className="sidebar-user">
+          {user.nombre}
+          <span className="sidebar-role">{ROLE_LABELS[user.rol] ?? user.rol}</span>
+          {user.demo && <span className="sidebar-demo">Datos de prueba</span>}
+        </p>
+      )}
       <button type="button" className="nav-link nav-button" onClick={handleLogout}>
         <span className="nav-indicator" aria-hidden="true" />
         Cerrar sesión

@@ -121,6 +121,23 @@
   white-space: nowrap;
 }
 
+.admin-app .sidebar-role {
+  display: block;
+  color: #cbd5e1;
+  font-size: 12px;
+}
+
+.admin-app .sidebar-demo {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #78350f;
+  font-size: 11px;
+  font-weight: 600;
+}
+
 .admin-app .nav-indicator {
   width: 7px;
   height: 7px;

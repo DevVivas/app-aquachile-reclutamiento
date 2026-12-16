@@ -2,11 +2,18 @@ if (process.env.NODE_ENV !== 'production') {
   await import('dotenv/config')
 }
 
-const requiredEnvironmentVariables = [
-  'SUPABASE_URL',
-  'SUPABASE_SERVICE_ROLE_KEY',
-  'SUPABASE_ANON_KEY',
-]
+const isProduction = process.env.NODE_ENV === 'production'
+const demoAccess = process.env.DEMO_ACCESS === 'true'
+
+// El acceso simulado permite entrar sin contraseña: nunca debe quedar activo en producción.
+if (demoAccess && isProduction) {
+  throw new Error('DEMO_ACCESS no se puede activar en producción')
+}
+
+// Con acceso simulado la API usa datos ficticios y no se conecta a Supabase.
+const requiredEnvironmentVariables = demoAccess
+  ? []
+  : ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_ANON_KEY']
 
 for (const variable of requiredEnvironmentVariables) {
   if (!process.env[variable]) {
@@ -14,11 +21,11 @@ for (const variable of requiredEnvironmentVariables) {
   }
 }
 
-const isProduction = process.env.NODE_ENV === 'production'
 const trustProxyRaw = process.env.TRUST_PROXY ?? '1'
 
 export const config = {
-  supabaseUrl: process.env.SUPABASE_URL.replace(/\/+$/, ''),
+  demoAccess,
+  supabaseUrl: process.env.SUPABASE_URL?.replace(/\/+$/, ''),
   supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY,
   supabaseAnonKey: process.env.SUPABASE_ANON_KEY,
   port: Number(process.env.PORT || 3000),
