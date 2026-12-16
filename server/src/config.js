@@ -1,4 +1,5 @@
 import { HttpError } from './errors.js'
+import { trimCharEnd } from './text.js'
 
 function requireEnv(name) {
   const value = process.env[name]?.trim()
@@ -27,7 +28,7 @@ const trustProxyRaw = process.env.TRUST_PROXY ?? '1'
 
 export const config = {
   demoAccess,
-  supabaseUrl: process.env.SUPABASE_URL?.replace(/\/+$/, ''),
+  supabaseUrl: trimCharEnd(process.env.SUPABASE_URL?.trim() ?? '', '/'),
   supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY,
   supabaseAnonKey: process.env.SUPABASE_ANON_KEY,
   port: Number(process.env.PORT || 3000),

@@ -7,9 +7,9 @@ export const REQUEST_STATUS = {
 
 export const STATUS_FILTER_ALL = 'Todos'
 
-const CLOSED = [REQUEST_STATUS.FINISHED, REQUEST_STATUS.DISCARDED]
+const CLOSED = new Set([REQUEST_STATUS.FINISHED, REQUEST_STATUS.DISCARDED])
 
-export const isOpen = (request) => !CLOSED.includes(request.status)
+export const isOpen = (request) => !CLOSED.has(request.status)
 
 /** El filtro de finalizadas incluye también las descartadas. */
 export function matchesStatus(request, status) {
