@@ -171,6 +171,14 @@ router.get('/candidatos', requirePermission('solicitudes:ver'), async (request, 
   }
 })
 
+router.get('/usuarios', requirePermission('usuarios:gestionar'), async (_request, response, next) => {
+  try {
+    response.json(await requestsRepository.listTeam())
+  } catch (error) {
+    next(error)
+  }
+})
+
 router.get('/solicitudes/:id/cv', requirePermission('cv:ver'), async (request, response, next) => {
   try {
     assertUuid(request.params.id)

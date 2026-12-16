@@ -4,4 +4,6 @@ export const REQUEST_STATUS = {
   FINISHED: 'Finalizada',
 }
 
+export const isOpen = (request) => request.status !== REQUEST_STATUS.FINISHED
+
 export const STATUS_FILTER_ALL = 'Todos'

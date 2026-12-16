@@ -57,17 +57,17 @@ export default function LoginPage() {
 
   return (
     <div className="formulario-background flex min-h-screen flex-col text-slate-900">
-      <img src="/barra.png" alt="" aria-hidden="true" className="block h-auto w-full" />
-      <main className="relative z-10 mx-auto mt-8 w-full max-w-xl flex-1 px-4 pb-12 sm:mt-12">
+      <img src="/barra.png" alt="" aria-hidden="true" className="block h-16 w-full object-cover sm:h-20" />
+      <main className="relative z-10 mx-auto mt-6 w-full max-w-lg flex-1 px-4 pb-12 sm:mt-10">
         <section className="form-card">
-          <header className="mb-8 text-center">
+          <header className="mb-6 text-center">
             <img
               src="/aquachile-logo.webp"
               alt="AquaChile"
-              className="mx-auto mb-6 h-auto w-56 sm:w-64"
+              className="mx-auto mb-3 h-auto w-44 sm:w-52"
             />
             <h1 className="m-0 text-xl font-semibold leading-7 text-[var(--ui-color-slate)]">
-              Acceso administración
+              Ingreso del equipo
             </h1>
             <p className="mt-1 text-sm text-[var(--ui-color-muted)]">
               {demoUsers.length > 0
@@ -96,7 +96,7 @@ export default function LoginPage() {
           {demoUsers.length > 0 ? (
             <DemoAccessForm users={demoUsers} submitting={submitting} onSubmit={handleDemoSubmit} />
           ) : (
-            <form onSubmit={handleSubmit} aria-busy={submitting} className="flex flex-col gap-6">
+            <form onSubmit={handleSubmit} aria-busy={submitting} className="flex flex-col gap-5">
               <div>
                 <label htmlFor="email" className="field-label">
                   Correo

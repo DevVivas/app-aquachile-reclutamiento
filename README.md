@@ -6,7 +6,8 @@ SPA React 19 + Vite + Tailwind CSS 4 para solicitar evaluaciones psicolaborales 
 | --- | --- |
 | `/` | Formulario público de solicitud y carga de CV |
 | `/login` | Inicio de sesión del personal autorizado |
-| `/admin` | Indicadores y solicitudes (requiere sesión) |
+| `/admin` | Panel según el rol (requiere sesión): administración, evaluador o panel general |
+| `/admin/equipo` | Equipo, roles y casos abiertos de cada persona (solo `admin`) |
 
 ## Arquitectura
 
@@ -138,8 +139,9 @@ Compose fija `COOKIE_SECURE=false` porque corre en `http://localhost`. La interf
 - `GET /api/health` → `{ "status": "ok" }`.
 - `POST /api/evaluaciones/iniciar` → multipart con `candidateName`, `jobFamily`, `jobTitle` y `cv` (PDF/DOC/DOCX, hasta 10 MiB); responde `201 { "id": "..." }`.
 - `POST /api/auth/login` (`{ email, password }`), `GET /api/auth/me`, `POST /api/auth/logout`. Con acceso simulado: `GET /api/auth/demo` y `POST /api/auth/demo` (`{ id }`).
-- Desde aquí, todas requieren sesión y el permiso del rol (403 si no lo tiene). `GET /api/solicitudes` → solicitudes descendentemente por fecha con las propiedades `id`, `candidateId`, `jobTitle`, `jobFamily`, `owner`, `requestedAt` (`YYYY-MM-DD`) y `status`.
+- Desde aquí, todas requieren sesión y el permiso del rol (403 si no lo tiene). `GET /api/solicitudes` → solicitudes descendentemente por fecha con las propiedades `id`, `candidateId`, `jobTitle`, `jobFamily`, `ownerId`, `owner`, `requestedAt` (`YYYY-MM-DD`) y `status`.
 - `GET /api/candidatos` → `{ id, name }[]`.
+- `GET /api/usuarios` → `{ id, name, role }[]`, solo `admin`.
 - `GET /api/solicitudes/:id/cv` → `{ "signedUrl": "..." }`, expira en 60 segundos.
 - `GET /api/plantillas` → `{ id, name, version }[]` y `GET /api/plantillas/:id/descarga` → `{ "signedUrl": "..." }`.
 

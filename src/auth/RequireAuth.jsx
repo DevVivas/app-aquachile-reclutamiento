@@ -19,9 +19,16 @@ export default function RequireAuth({ permission }) {
     return <Navigate to={ROUTES.LOGIN} replace state={{ from: location.pathname }} />
   }
 
-  if (permission && !can(permission)) {
+  const allowed = !permission || can(permission)
+
+  // Sección de otro rol: vuelve a su propio panel.
+  if (!allowed && location.pathname !== ROUTES.ADMIN) {
+    return <Navigate to={ROUTES.ADMIN} replace />
+  }
+
+  if (!allowed) {
     return (
-      <main className="mx-auto max-w-md p-8 text-center">
+      <section className="mx-auto max-w-md p-8 text-center">
         <h1 className="text-xl font-semibold">No tienes acceso a esta sección</h1>
         <p className="mt-2 text-sm text-gray-600">
           Tu rol no tiene permiso para verla. Si crees que es un error, habla con un administrador.
@@ -29,7 +36,7 @@ export default function RequireAuth({ permission }) {
         <button type="button" className="ui-button-primary mt-6 px-4 py-2.5" onClick={logout}>
           Cerrar sesión
         </button>
-      </main>
+      </section>
     )
   }
 

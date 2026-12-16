@@ -66,6 +66,7 @@ export const demoRepository = {
       candidateId: request.candidateId,
       jobTitle: request.jobTitle,
       jobFamily: request.jobFamily,
+      ownerId: request.ownerId,
       owner: USERS.find(({ id }) => id === request.ownerId)?.nombre ?? null,
       requestedAt: dateDaysAgo(request.daysAgo),
       status: request.status,
@@ -79,6 +80,10 @@ export const demoRepository = {
 
   async canSeeRequest(id, scope) {
     return REQUESTS.some((request) => request.id === id && isVisible(request, scope))
+  },
+
+  async listTeam() {
+    return USERS.map(({ id, nombre, rol }) => ({ id, name: nombre, role: rol }))
   },
 }
 

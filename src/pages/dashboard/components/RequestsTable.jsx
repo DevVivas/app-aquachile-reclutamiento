@@ -1,7 +1,7 @@
 import { formatDate } from '@/utils/formatDate.js'
 import StatusBadge from './StatusBadge.jsx'
 
-export default function RequestsTable({ requests, candidateById, hasAny }) {
+export default function RequestsTable({ requests, candidateById, hasAny, showOwner = true }) {
   return (
     <div className="table-scroll">
       <table>
@@ -10,7 +10,7 @@ export default function RequestsTable({ requests, candidateById, hasAny }) {
             <th scope="col">Candidato</th>
             <th scope="col">Cargo</th>
             <th scope="col">Familia de cargo</th>
-            <th scope="col">Responsable</th>
+            {showOwner && <th scope="col">Responsable</th>}
             <th scope="col">Fecha de solicitud</th>
             <th scope="col">Estado</th>
           </tr>
@@ -23,7 +23,7 @@ export default function RequestsTable({ requests, candidateById, hasAny }) {
               </td>
               <td>{request.jobTitle}</td>
               <td>{request.jobFamily}</td>
-              <td>{request.owner || '—'}</td>
+              {showOwner && <td>{request.owner || 'Sin asignar'}</td>}
               <td>{formatDate(request.requestedAt)}</td>
               <td><StatusBadge status={request.status} /></td>
             </tr>

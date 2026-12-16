@@ -15,7 +15,7 @@ const supabaseRepository = {
   async listRequests(scope) {
     const query = supabase
       .from('solicitudes')
-      .select('id,candidato_id,cargo,familia_cargo,estado,created_at,responsable:profiles(nombre)')
+      .select('id,candidato_id,cargo,familia_cargo,estado,created_at,responsable_id,responsable:profiles(nombre)')
     const { data, error } = await applyScope(query, scope)
       .order('created_at', { ascending: false })
       .limit(MAX_ROWS)
@@ -26,6 +26,7 @@ const supabaseRepository = {
       candidateId: solicitud.candidato_id,
       jobTitle: solicitud.cargo,
       jobFamily: solicitud.familia_cargo,
+      ownerId: solicitud.responsable_id,
       owner: solicitud.responsable?.nombre ?? null,
       requestedAt: solicitud.created_at.slice(0, 10),
       status: solicitud.estado,
@@ -60,6 +61,16 @@ const supabaseRepository = {
     const { data, error } = await applyScope(query, scope).maybeSingle()
     if (error) throw error
     return Boolean(data)
+  },
+
+  async listTeam() {
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('id,nombre,rol')
+      .order('nombre', { ascending: true })
+
+    if (error) throw error
+    return data.map(({ id, nombre, rol }) => ({ id, name: nombre, role: rol }))
   },
 }
 

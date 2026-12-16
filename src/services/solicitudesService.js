@@ -32,6 +32,20 @@ export function getRequests({ signal } = {}) {
   return getJson('/api/solicitudes', signal)
 }
 
+export function getTeam({ signal } = {}) {
+  return getJson('/api/usuarios', signal)
+}
+
+export function getTemplates({ signal } = {}) {
+  return getJson('/api/plantillas', signal)
+}
+
+/** Devuelve un enlace de descarga que vence en 60 segundos. */
+export async function getTemplateUrl(id) {
+  const { signedUrl } = await getJson(`/api/plantillas/${encodeURIComponent(id)}/descarga`)
+  return signedUrl
+}
+
 export function getCandidates({ signal } = {}) {
   return getJson('/api/candidatos', signal)
 }
