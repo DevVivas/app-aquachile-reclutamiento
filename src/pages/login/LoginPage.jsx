@@ -56,12 +56,11 @@ export default function LoginPage() {
           </header>
 
           {sessionExpired && !error && (
-            <p
-              role="status"
-              className="mb-6 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900"
+            <output
+              className="mb-6 block rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900"
             >
               Tu sesión venció, vuelve a ingresar.
-            </p>
+            </output>
           )}
 
           {error && (

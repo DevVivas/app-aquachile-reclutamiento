@@ -15,7 +15,7 @@ const logDateFormatter = new Intl.DateTimeFormat('sv-SE', {
 function describeError(error) {
   if (error instanceof HttpError) return 'Servicio externo no disponible'
   if (/fetch failed/i.test(error?.message ?? '')) return 'Sin conexión con Supabase'
-  if (/^Storage/.test(error?.name ?? '')) return 'Error de Storage'
+  if (error?.name?.startsWith('Storage')) return 'Error de Storage'
   if (/^(PGRST\w+|[0-9A-Z]{5})$/.test(error?.code ?? '')) return 'Error de base de datos'
   return `Error inesperado (${error?.name ?? 'desconocido'})`
 }
@@ -23,7 +23,7 @@ function describeError(error) {
 // No registra error.message ni el cuerpo de la solicitud: pueden contener datos de postulantes.
 function logServerError(error, request, status) {
   const timestamp = logDateFormatter.format(new Date())
-  const route = request.originalUrl.split('?')[0].slice(0, 200)
+  const route = request.originalUrl.split('?')[0].replace(/[\r\n]/g, '').slice(0, 200)
   const code = error?.code || error?.statusCode
   // Primera línea propia del stack (archivo:línea), sin el mensaje del error.
   const location = /[\\/]src[\\/]([\w.-]+\.js:\d+)/.exec(error?.stack ?? '')?.[1]
