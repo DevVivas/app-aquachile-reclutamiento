@@ -6,6 +6,7 @@ import AdminLayout from '@/layouts/AdminLayout.jsx'
 import CarpetaPostulacionPage from '@/pages/carpeta/CarpetaPostulacionPage.jsx'
 import CatalogoCargosRubrosPage from '@/pages/catalogo/CatalogoCargosRubrosPage.jsx'
 import DashboardPage from '@/pages/dashboard/DashboardPage.jsx'
+import GestionEquipoRolesPage from '@/pages/equipo/GestionEquipoRolesPage.jsx'
 import FormularioPage from '@/pages/formulario/FormularioPage.jsx'
 import LoginPage from '@/pages/login/LoginPage.jsx'
 import GestionOfertasPage from '@/pages/ofertas-admin/GestionOfertasPage.jsx'
@@ -25,13 +26,14 @@ export default function App() {
         <Route path={ROUTES.TRACKING} element={<SeguimientoPostulacionPage />} />
         <Route path={ROUTES.LOGIN} element={<LoginPage />} />
 
-        {/* Interno: dashboard, ofertas, catálogo, reportes ejecutivos y carpeta privada (requiere sesión) */}
+        {/* Interno: dashboard, ofertas, catálogo, reportes ejecutivos, equipo RBAC y carpeta privada */}
         <Route element={<RequireAuth />}>
           <Route path={ROUTES.ADMIN} element={<AdminLayout />}>
             <Route index element={<DashboardPage />} />
             <Route path="ofertas" element={<GestionOfertasPage />} />
             <Route path="catalogo" element={<CatalogoCargosRubrosPage />} />
             <Route path="reportes" element={<ReportesEjecutivosPage />} />
+            <Route path="equipo" element={<GestionEquipoRolesPage />} />
             <Route path="solicitudes/:id/carpeta" element={<CarpetaPostulacionPage />} />
           </Route>
         </Route>

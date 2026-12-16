@@ -8,5 +8,6 @@ export const ROUTES = {
   ADMIN_OFFERS: '/admin/ofertas',
   ADMIN_CATALOG: '/admin/catalogo',
   ADMIN_REPORTS: '/admin/reportes',
+  ADMIN_TEAM: '/admin/equipo',
   ADMIN_FOLDER: '/admin/solicitudes/:id/carpeta',
 }

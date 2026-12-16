@@ -7,6 +7,7 @@ import { config } from './config.js'
 import { HttpError } from './errors.js'
 import { hasValidSignature } from './fileSignature.js'
 import { createRateLimiter } from './rateLimit.js'
+import { ALL_INTERNAL_ROLES, normalizeRole, requireRole, ROLES } from './rbac.js'
 import { supabase } from './supabase.js'
 import {
   validateCandidateName,
@@ -151,6 +152,31 @@ async function removeStorageObject(bucket, objectPath) {
     if (error) console.error('No fue posible eliminar un archivo huérfano.')
   } catch {
     console.error('No fue posible eliminar un archivo huérfano.')
+  }
+}
+
+async function logRecruitmentNotification({
+  solicitudId,
+  tipoEvento,
+  destinatarioEmail = null,
+  destinatarioNombre = null,
+  asunto,
+  detalle,
+  creadoPor = null,
+}) {
+  try {
+    await supabase.from('notificaciones_postulacion').insert({
+      solicitud_id: solicitudId,
+      tipo_evento: tipoEvento,
+      destinatario_email: destinatarioEmail,
+      destinatario_nombre: destinatarioNombre,
+      asunto,
+      detalle,
+      estado_envio: 'registrada',
+      creado_por: creadoPor,
+    })
+  } catch {
+    // Registro no bloqueante para mantener continuidad operativa
   }
 }
 
@@ -461,8 +487,6 @@ router.post(
       })
       if (createError) throw createError
 
-      // TODO(daniel): Enviar correo de confirmación con Resend al postulante (incluyendo código de carpeta) y al analista.
-
       response.status(201).json({
         id: requestId,
         folderCode: folderMeta.uniqueCode,
@@ -477,9 +501,214 @@ router.post(
 
 router.use('/auth', authRouter)
 
-// Desde aquí, todo requiere sesión y un perfil autorizado.
-// TODO(daniel): Aplicar middleware granular de permisos por rol (admin, analista, evaluador, jefatura) y sesión simulada Entra ID.
+// Desde aquí, todo requiere sesión y un perfil interno autorizado.
 router.use(requireAuth)
+router.use(requireRole(...ALL_INTERNAL_ROLES))
+
+// ───────────────────────────────────────────────────────────────────────────
+// Gestión de Equipo, Roles RBAC y Trazabilidad de Notificaciones (v6)
+// ───────────────────────────────────────────────────────────────────────────
+router.get('/admin/equipo', async (_request, response, next) => {
+  try {
+    const [{ data: profilesData, error: profError }, { data: notifData, error: notifError }] =
+      await Promise.all([
+        supabase
+          .from('profiles')
+          .select('id,nombre,email,rol,area,activo,created_at,updated_at')
+          .order('nombre', { ascending: true }),
+        supabase
+          .from('notificaciones_postulacion')
+          .select(
+            'id,solicitud_id,tipo_evento,destinatario_email,destinatario_nombre,asunto,detalle,estado_envio,created_at',
+          )
+          .order('created_at', { ascending: false })
+          .limit(25),
+      ])
+
+    if (profError) throw profError
+    if (notifError) throw notifError
+
+    response.json({
+      miembros: (profilesData ?? []).map((p) => ({
+        id: p.id,
+        nombre: p.nombre,
+        email: p.email,
+        rol: normalizeRole(p.rol),
+        area: p.area || 'Selección y Desarrollo',
+        activo: p.activo !== false,
+        createdAt: p.created_at,
+        updatedAt: p.updated_at,
+      })),
+      notificacionesRecientes: (notifData ?? []).map((n) => ({
+        id: n.id,
+        solicitudId: n.solicitud_id,
+        tipoEvento: n.tipo_evento,
+        destinatarioEmail: n.destinatario_email,
+        destinatarioNombre: n.destinatario_nombre,
+        asunto: n.asunto,
+        detalle: n.detalle,
+        estadoEnvio: n.estado_envio,
+        createdAt: n.created_at,
+      })),
+    })
+  } catch (error) {
+    next(error)
+  }
+})
+
+router.patch('/admin/equipo/:id', requireRole(ROLES.ADMIN), async (request, response, next) => {
+  try {
+    assertUuid(request.params.id)
+    const body = request.body ?? {}
+    const rawRol = typeof body.rol === 'string' ? body.rol.trim().toLowerCase() : ''
+
+    if (!ALL_INTERNAL_ROLES.includes(rawRol)) {
+      throw new HttpError(
+        400,
+        'El rol debe ser admin, analista, evaluador o jefatura.',
+      )
+    }
+
+    const activo = typeof body.activo === 'boolean' ? body.activo : true
+    const area =
+      typeof body.area === 'string' && body.area.trim()
+        ? body.area.trim().slice(0, 100)
+        : 'Selección y Desarrollo'
+
+    if (request.params.id === request.user.id && (!activo || rawRol !== ROLES.ADMIN)) {
+      throw new HttpError(
+        400,
+        'No puedes desactivar tu propia cuenta ni degradar tu propio rol de administrador.',
+      )
+    }
+
+    const { data: updated, error } = await supabase
+      .from('profiles')
+      .update({
+        rol: rawRol,
+        area,
+        activo,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', request.params.id)
+      .select('id,nombre,email,rol,area,activo,created_at,updated_at')
+      .maybeSingle()
+
+    if (error) throw error
+    if (!updated) {
+      throw new HttpError(404, 'No se encontró el perfil del colaborador indicado.')
+    }
+
+    response.json({
+      id: updated.id,
+      nombre: updated.nombre,
+      email: updated.email,
+      rol: normalizeRole(updated.rol),
+      area: updated.area,
+      activo: Boolean(updated.activo),
+      createdAt: updated.created_at,
+      updatedAt: updated.updated_at,
+    })
+  } catch (error) {
+    next(error)
+  }
+})
+
+// Asignar o reasignar analista / evaluador responsable a una solicitud (v6)
+router.patch(
+  '/solicitudes/:id/asignar',
+  requireRole(ROLES.ADMIN, ROLES.ANALISTA),
+  async (request, response, next) => {
+    try {
+      assertUuid(request.params.id)
+      const responsableId =
+        typeof request.body?.responsableId === 'string' && request.body.responsableId.trim()
+          ? request.body.responsableId.trim()
+          : null
+
+      if (responsableId) {
+        assertUuid(responsableId)
+      }
+
+      const { data: solicitud, error: solError } = await supabase
+        .from('solicitudes')
+        .select('id,cargo,estado,responsable_id,candidato:candidatos(nombre)')
+        .eq('id', request.params.id)
+        .maybeSingle()
+
+      if (solError) throw solError
+      if (!solicitud) {
+        throw new HttpError(404, 'No se encontró la solicitud indicada.')
+      }
+
+      let targetProfile = null
+      if (responsableId) {
+        const { data: prof, error: profError } = await supabase
+          .from('profiles')
+          .select('id,nombre,email,rol,activo')
+          .eq('id', responsableId)
+          .maybeSingle()
+
+        if (profError) throw profError
+        if (!prof || prof.activo === false) {
+          throw new HttpError(400, 'El responsable seleccionado no existe o está inactivo.')
+        }
+        targetProfile = prof
+      }
+
+      const { data: updated, error: updError } = await supabase
+        .from('solicitudes')
+        .update({
+          responsable_id: responsableId,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', request.params.id)
+        .select('id,estado,responsable_id,responsable:profiles(id,nombre,email,rol)')
+        .single()
+
+      if (updError) throw updError
+
+      const candidato = Array.isArray(solicitud.candidato)
+        ? solicitud.candidato[0]
+        : solicitud.candidato
+      const comentarioHistorial = targetProfile
+        ? `Responsable asignado: ${targetProfile.nombre} (${normalizeRole(targetProfile.rol)}).`
+        : 'Asignación de responsable liberada.'
+
+      await supabase.from('historial_estados_solicitud').insert({
+        solicitud_id: request.params.id,
+        estado_anterior: solicitud.estado,
+        estado_nuevo: solicitud.estado,
+        comentario: comentarioHistorial,
+        cambiado_por: request.user.id,
+      })
+
+      if (targetProfile) {
+        await logRecruitmentNotification({
+          solicitudId: request.params.id,
+          tipoEvento: 'asignacion_responsable',
+          destinatarioEmail: targetProfile.email,
+          destinatarioNombre: targetProfile.nombre,
+          asunto: `Nueva asignación: ${solicitud.cargo} (${candidato?.nombre ?? 'Postulante'})`,
+          detalle: comentarioHistorial,
+          creadoPor: request.user.id,
+        })
+      }
+
+      const respObj = Array.isArray(updated.responsable)
+        ? updated.responsable[0]
+        : updated.responsable
+
+      response.json({
+        id: updated.id,
+        ownerId: updated.responsable_id ?? null,
+        owner: respObj?.nombre ?? null,
+      })
+    } catch (error) {
+      next(error)
+    }
+  },
+)
 
 // ───────────────────────────────────────────────────────────────────────────
 // Reportes, métricas y resumen ejecutivo consolidado (v5)
@@ -710,92 +939,100 @@ router.get('/admin/rubros', async (_request, response, next) => {
   }
 })
 
-router.post('/admin/rubros', async (request, response, next) => {
-  try {
-    const payload = validateRubroPayload(request.body ?? {})
+router.post(
+  '/admin/rubros',
+  requireRole(ROLES.ADMIN, ROLES.ANALISTA),
+  async (request, response, next) => {
+    try {
+      const payload = validateRubroPayload(request.body ?? {})
 
-    const { data: existing, error: checkError } = await supabase
-      .from('familias_cargo')
-      .select('nombre')
-      .ilike('nombre', payload.nombre)
-      .maybeSingle()
-
-    if (checkError) throw checkError
-    if (existing) {
-      throw new HttpError(409, `Ya existe un rubro registrado con el nombre "${existing.nombre}".`)
-    }
-
-    const { data, error } = await supabase
-      .from('familias_cargo')
-      .insert(payload)
-      .select('nombre,descripcion,activa,created_at,updated_at')
-      .single()
-
-    if (error) throw error
-    response.status(201).json({
-      nombre: data.nombre,
-      descripcion: data.descripcion ?? '',
-      activa: Boolean(data.activa),
-      createdAt: data.created_at,
-      updatedAt: data.updated_at,
-    })
-  } catch (error) {
-    next(error)
-  }
-})
-
-router.put('/admin/rubros/:nombre', async (request, response, next) => {
-  try {
-    const currentName = validateJobFamilyName(decodeURIComponent(request.params.nombre))
-    const payload = validateRubroPayload(request.body ?? {})
-
-    const { data: existing, error: checkError } = await supabase
-      .from('familias_cargo')
-      .select('nombre')
-      .eq('nombre', currentName)
-      .maybeSingle()
-
-    if (checkError) throw checkError
-    if (!existing) {
-      throw new HttpError(404, 'No se encontró el rubro especificado.')
-    }
-
-    if (currentName !== payload.nombre) {
-      const { data: conflict } = await supabase
+      const { data: existing, error: checkError } = await supabase
         .from('familias_cargo')
         .select('nombre')
         .ilike('nombre', payload.nombre)
         .maybeSingle()
 
-      if (conflict) {
-        throw new HttpError(409, `Ya existe otro rubro con el nombre "${conflict.nombre}".`)
+      if (checkError) throw checkError
+      if (existing) {
+        throw new HttpError(409, `Ya existe un rubro registrado con el nombre "${existing.nombre}".`)
       }
-    }
 
-    const { data, error } = await supabase
-      .from('familias_cargo')
-      .update({
-        nombre: payload.nombre,
-        descripcion: payload.descripcion,
-        activa: payload.activa,
-        updated_at: new Date().toISOString(),
+      const { data, error } = await supabase
+        .from('familias_cargo')
+        .insert(payload)
+        .select('nombre,descripcion,activa,created_at,updated_at')
+        .single()
+
+      if (error) throw error
+      response.status(201).json({
+        nombre: data.nombre,
+        descripcion: data.descripcion ?? '',
+        activa: Boolean(data.activa),
+        createdAt: data.created_at,
+        updatedAt: data.updated_at,
       })
-      .eq('nombre', currentName)
-      .select('nombre,descripcion,activa,created_at,updated_at')
-      .single()
+    } catch (error) {
+      next(error)
+    }
+  },
+)
 
-    if (error) throw error
-    response.json({
-      nombre: data.nombre,
-      descripcion: data.descripcion ?? '',
-      activa: Boolean(data.activa),
-      createdAt: data.created_at,
-      updatedAt: data.updated_at,
-    })
-  } catch (error) {
-    next(error)
-  }
-})
+router.put(
+  '/admin/rubros/:nombre',
+  requireRole(ROLES.ADMIN, ROLES.ANALISTA),
+  async (request, response, next) => {
+    try {
+      const currentName = validateJobFamilyName(decodeURIComponent(request.params.nombre))
+      const payload = validateRubroPayload(request.body ?? {})
+
+      const { data: existing, error: checkError } = await supabase
+        .from('familias_cargo')
+        .select('nombre')
+        .eq('nombre', currentName)
+        .maybeSingle()
+
+      if (checkError) throw checkError
+      if (!existing) {
+        throw new HttpError(404, 'No se encontró el rubro especificado.')
+      }
+
+      if (currentName !== payload.nombre) {
+        const { data: conflict } = await supabase
+          .from('familias_cargo')
+          .select('nombre')
+          .ilike('nombre', payload.nombre)
+          .maybeSingle()
+
+        if (conflict) {
+          throw new HttpError(409, `Ya existe otro rubro con el nombre "${conflict.nombre}".`)
+        }
+      }
+
+      const { data, error } = await supabase
+        .from('familias_cargo')
+        .update({
+          nombre: payload.nombre,
+          descripcion: payload.descripcion,
+          activa: payload.activa,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('nombre', currentName)
+        .select('nombre,descripcion,activa,created_at,updated_at')
+        .single()
+
+      if (error) throw error
+      response.json({
+        nombre: data.nombre,
+        descripcion: data.descripcion ?? '',
+        activa: Boolean(data.activa),
+        createdAt: data.created_at,
+        updatedAt: data.updated_at,
+      })
+    } catch (error) {
+      next(error)
+    }
+  },
+)
 
 // ───────────────────────────────────────────────────────────────────────────
 // Gestión administrativa de Catálogo de Cargos y Documentación asociada (v3)
@@ -815,77 +1052,86 @@ router.get('/admin/catalogo-cargos', async (_request, response, next) => {
   }
 })
 
-router.post('/admin/catalogo-cargos', async (request, response, next) => {
-  try {
-    const payload = validateCatalogCargoPayload(request.body ?? {})
-    await assertJobFamilyExists(payload.familia_cargo)
+router.post(
+  '/admin/catalogo-cargos',
+  requireRole(ROLES.ADMIN, ROLES.ANALISTA),
+  async (request, response, next) => {
+    try {
+      const payload = validateCatalogCargoPayload(request.body ?? {})
+      await assertJobFamilyExists(payload.familia_cargo)
 
-    const { data: duplicate } = await supabase
-      .from('catalogo_cargos')
-      .select('id')
-      .ilike('nombre', payload.nombre)
-      .maybeSingle()
+      const { data: duplicate } = await supabase
+        .from('catalogo_cargos')
+        .select('id')
+        .ilike('nombre', payload.nombre)
+        .maybeSingle()
 
-    if (duplicate) {
-      throw new HttpError(409, `Ya existe un cargo registrado con el nombre "${payload.nombre}".`)
+      if (duplicate) {
+        throw new HttpError(409, `Ya existe un cargo registrado con el nombre "${payload.nombre}".`)
+      }
+
+      const { data, error } = await supabase
+        .from('catalogo_cargos')
+        .insert({
+          ...payload,
+          creado_por: request.user.id,
+        })
+        .select('*')
+        .single()
+
+      if (error) throw error
+      response.status(201).json(mapCatalogCargo(data))
+    } catch (error) {
+      next(error)
     }
+  },
+)
 
-    const { data, error } = await supabase
-      .from('catalogo_cargos')
-      .insert({
-        ...payload,
-        creado_por: request.user.id,
-      })
-      .select('*')
-      .single()
+router.put(
+  '/admin/catalogo-cargos/:id',
+  requireRole(ROLES.ADMIN, ROLES.ANALISTA),
+  async (request, response, next) => {
+    try {
+      assertUuid(request.params.id)
+      const payload = validateCatalogCargoPayload(request.body ?? {})
+      await assertJobFamilyExists(payload.familia_cargo)
 
-    if (error) throw error
-    response.status(201).json(mapCatalogCargo(data))
-  } catch (error) {
-    next(error)
-  }
-})
+      const { data: duplicate } = await supabase
+        .from('catalogo_cargos')
+        .select('id')
+        .ilike('nombre', payload.nombre)
+        .neq('id', request.params.id)
+        .maybeSingle()
 
-router.put('/admin/catalogo-cargos/:id', async (request, response, next) => {
-  try {
-    assertUuid(request.params.id)
-    const payload = validateCatalogCargoPayload(request.body ?? {})
-    await assertJobFamilyExists(payload.familia_cargo)
+      if (duplicate) {
+        throw new HttpError(409, `Ya existe otro cargo registrado con el nombre "${payload.nombre}".`)
+      }
 
-    const { data: duplicate } = await supabase
-      .from('catalogo_cargos')
-      .select('id')
-      .ilike('nombre', payload.nombre)
-      .neq('id', request.params.id)
-      .maybeSingle()
+      const { data, error } = await supabase
+        .from('catalogo_cargos')
+        .update({
+          ...payload,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', request.params.id)
+        .select('*')
+        .maybeSingle()
 
-    if (duplicate) {
-      throw new HttpError(409, `Ya existe otro cargo registrado con el nombre "${payload.nombre}".`)
+      if (error) throw error
+      if (!data) {
+        throw new HttpError(404, 'No se encontró el cargo indicado en el catálogo.')
+      }
+
+      response.json(mapCatalogCargo(data))
+    } catch (error) {
+      next(error)
     }
-
-    const { data, error } = await supabase
-      .from('catalogo_cargos')
-      .update({
-        ...payload,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', request.params.id)
-      .select('*')
-      .maybeSingle()
-
-    if (error) throw error
-    if (!data) {
-      throw new HttpError(404, 'No se encontró el cargo indicado en el catálogo.')
-    }
-
-    response.json(mapCatalogCargo(data))
-  } catch (error) {
-    next(error)
-  }
-})
+  },
+)
 
 router.post(
   '/admin/catalogo-cargos/:id/documentos',
+  requireRole(ROLES.ADMIN, ROLES.ANALISTA),
   uploadCatalogDoc.single('archivo'),
   async (request, response, next) => {
     let storagePath
@@ -1037,80 +1283,92 @@ router.get('/admin/ofertas', async (_request, response, next) => {
   }
 })
 
-router.post('/admin/ofertas', async (request, response, next) => {
-  try {
-    const payload = validateOfferPayload(request.body ?? {})
-    await assertJobFamilyExists(payload.familia_cargo, { requireActive: true })
+router.post(
+  '/admin/ofertas',
+  requireRole(ROLES.ADMIN, ROLES.ANALISTA),
+  async (request, response, next) => {
+    try {
+      const payload = validateOfferPayload(request.body ?? {})
+      await assertJobFamilyExists(payload.familia_cargo, { requireActive: true })
 
-    const { data, error } = await supabase
-      .from('ofertas')
-      .insert({
-        ...payload,
-        creado_por: request.user.id,
-      })
-      .select('*')
-      .single()
+      const { data, error } = await supabase
+        .from('ofertas')
+        .insert({
+          ...payload,
+          creado_por: request.user.id,
+        })
+        .select('*')
+        .single()
 
-    if (error) throw error
-    response.status(201).json(mapOffer(data))
-  } catch (error) {
-    next(error)
-  }
-})
-
-router.put('/admin/ofertas/:id', async (request, response, next) => {
-  try {
-    assertUuid(request.params.id)
-    const payload = validateOfferPayload(request.body ?? {})
-    await assertJobFamilyExists(payload.familia_cargo)
-
-    const { data, error } = await supabase
-      .from('ofertas')
-      .update({
-        ...payload,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', request.params.id)
-      .select('*')
-      .maybeSingle()
-
-    if (error) throw error
-    if (!data) {
-      throw new HttpError(404, 'No se encontró la oferta solicitada.')
+      if (error) throw error
+      response.status(201).json(mapOffer(data))
+    } catch (error) {
+      next(error)
     }
+  },
+)
 
-    response.json(mapOffer(data))
-  } catch (error) {
-    next(error)
-  }
-})
+router.put(
+  '/admin/ofertas/:id',
+  requireRole(ROLES.ADMIN, ROLES.ANALISTA),
+  async (request, response, next) => {
+    try {
+      assertUuid(request.params.id)
+      const payload = validateOfferPayload(request.body ?? {})
+      await assertJobFamilyExists(payload.familia_cargo)
 
-router.patch('/admin/ofertas/:id/estado', async (request, response, next) => {
-  try {
-    assertUuid(request.params.id)
-    const { estado, motivo_cierre } = validateOfferStatusChange(request.body ?? {})
+      const { data, error } = await supabase
+        .from('ofertas')
+        .update({
+          ...payload,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', request.params.id)
+        .select('*')
+        .maybeSingle()
 
-    const { data, error } = await supabase
-      .from('ofertas')
-      .update({
-        estado,
-        motivo_cierre,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', request.params.id)
-      .select('*')
-      .maybeSingle()
+      if (error) throw error
+      if (!data) {
+        throw new HttpError(404, 'No se encontró la oferta solicitada.')
+      }
 
-    if (error) throw error
-    if (!data) {
-      throw new HttpError(404, 'No se encontró la oferta solicitada.')
+      response.json(mapOffer(data))
+    } catch (error) {
+      next(error)
     }
+  },
+)
 
-    response.json(mapOffer(data))
-  } catch (error) {
-    next(error)
-  }
-})
+router.patch(
+  '/admin/ofertas/:id/estado',
+  requireRole(ROLES.ADMIN, ROLES.ANALISTA),
+  async (request, response, next) => {
+    try {
+      assertUuid(request.params.id)
+      const { estado, motivo_cierre } = validateOfferStatusChange(request.body ?? {})
+
+      const { data, error } = await supabase
+        .from('ofertas')
+        .update({
+          estado,
+          motivo_cierre,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', request.params.id)
+        .select('*')
+        .maybeSingle()
+
+      if (error) throw error
+      if (!data) {
+        throw new HttpError(404, 'No se encontró la oferta solicitada.')
+      }
+
+      response.json(mapOffer(data))
+    } catch (error) {
+      next(error)
+    }
+  },
+)
 
 router.get('/solicitudes', async (_request, response, next) => {
   try {
@@ -1120,6 +1378,7 @@ router.get('/solicitudes', async (_request, response, next) => {
         id,
         candidato_id,
         oferta_id,
+        responsable_id,
         cargo,
         familia_cargo,
         estado,
@@ -1138,6 +1397,7 @@ router.get('/solicitudes', async (_request, response, next) => {
         id: solicitud.id,
         candidateId: solicitud.candidato_id,
         offerId: solicitud.oferta_id ?? null,
+        ownerId: solicitud.responsable_id ?? null,
         folderCode: carpeta?.codigo_unico ?? null,
         folderName: carpeta?.nombre_carpeta ?? null,
         jobTitle: solicitud.cargo,
@@ -1152,80 +1412,96 @@ router.get('/solicitudes', async (_request, response, next) => {
   }
 })
 
-// Actualizar etapa/estado de avance de una postulación y registrar historial auditable (v4)
-router.patch('/solicitudes/:id/estado', async (request, response, next) => {
-  try {
-    assertUuid(request.params.id)
-    const { estado, comentario } = validateSolicitudStatusTransition(request.body ?? {})
+// Actualizar etapa/estado de avance de una postulación y registrar historial auditable (v4 + v6 notificación)
+router.patch(
+  '/solicitudes/:id/estado',
+  requireRole(ROLES.ADMIN, ROLES.ANALISTA, ROLES.EVALUADOR),
+  async (request, response, next) => {
+    try {
+      assertUuid(request.params.id)
+      const { estado, comentario } = validateSolicitudStatusTransition(request.body ?? {})
 
-    const { data: current, error: fetchError } = await supabase
-      .from('solicitudes')
-      .select('id,estado,responsable_id')
-      .eq('id', request.params.id)
-      .maybeSingle()
+      const { data: current, error: fetchError } = await supabase
+        .from('solicitudes')
+        .select('id,cargo,estado,responsable_id,candidato:candidatos(nombre)')
+        .eq('id', request.params.id)
+        .maybeSingle()
 
-    if (fetchError) throw fetchError
-    if (!current) {
-      throw new HttpError(404, 'No se encontró la solicitud indicada.')
-    }
+      if (fetchError) throw fetchError
+      if (!current) {
+        throw new HttpError(404, 'No se encontró la solicitud indicada.')
+      }
 
-    if (current.estado === estado && !comentario) {
-      throw new HttpError(
-        400,
-        `La postulación ya se encuentra en estado "${estado}". Agrega una observación si deseas registrar una nota de avance.`,
-      )
-    }
+      if (current.estado === estado && !comentario) {
+        throw new HttpError(
+          400,
+          `La postulación ya se encuentra en estado "${estado}". Agrega una observación si deseas registrar una nota de avance.`,
+        )
+      }
 
-    const updateFields = {
-      estado,
-      updated_at: new Date().toISOString(),
-    }
-    if (!current.responsable_id && estado !== 'Pendiente') {
-      updateFields.responsable_id = request.user.id
-    }
+      const updateFields = {
+        estado,
+        updated_at: new Date().toISOString(),
+      }
+      if (!current.responsable_id && estado !== 'Pendiente') {
+        updateFields.responsable_id = request.user.id
+      }
 
-    const { data: updated, error: updateError } = await supabase
-      .from('solicitudes')
-      .update(updateFields)
-      .eq('id', request.params.id)
-      .select('id,estado,responsable:profiles(nombre)')
-      .single()
+      const { data: updated, error: updateError } = await supabase
+        .from('solicitudes')
+        .update(updateFields)
+        .eq('id', request.params.id)
+        .select('id,estado,responsable:profiles(nombre)')
+        .single()
 
-    if (updateError) throw updateError
+      if (updateError) throw updateError
 
-    const { data: historyRow, error: histInsertError } = await supabase
-      .from('historial_estados_solicitud')
-      .insert({
-        solicitud_id: request.params.id,
-        estado_anterior: current.estado,
-        estado_nuevo: estado,
-        comentario,
-        cambiado_por: request.user.id,
+      const { data: historyRow, error: histInsertError } = await supabase
+        .from('historial_estados_solicitud')
+        .insert({
+          solicitud_id: request.params.id,
+          estado_anterior: current.estado,
+          estado_nuevo: estado,
+          comentario,
+          cambiado_por: request.user.id,
+        })
+        .select('id,estado_anterior,estado_nuevo,comentario,created_at,autor:profiles(nombre)')
+        .single()
+
+      if (histInsertError) throw histInsertError
+
+      const candidato = Array.isArray(current.candidato)
+        ? current.candidato[0]
+        : current.candidato
+      await logRecruitmentNotification({
+        solicitudId: request.params.id,
+        tipoEvento: 'cambio_estado',
+        destinatarioNombre: candidato?.nombre ?? 'Postulante',
+        asunto: `Actualización de etapa (${estado}) · ${current.cargo}`,
+        detalle: `Etapa cambiada de "${current.estado}" a "${estado}". ${comentario || ''}`.trim(),
+        creadoPor: request.user.id,
       })
-      .select('id,estado_anterior,estado_nuevo,comentario,created_at,autor:profiles(nombre)')
-      .single()
 
-    if (histInsertError) throw histInsertError
+      const autor = Array.isArray(historyRow.autor) ? historyRow.autor[0] : historyRow.autor
 
-    const autor = Array.isArray(historyRow.autor) ? historyRow.autor[0] : historyRow.autor
-
-    response.json({
-      id: updated.id,
-      status: updated.estado,
-      owner: updated.responsable?.nombre ?? null,
-      registroHistorial: {
-        id: historyRow.id,
-        estadoAnterior: historyRow.estado_anterior,
-        estadoNuevo: historyRow.estado_nuevo,
-        comentario: historyRow.comentario,
-        cambiadoPor: autor?.nombre ?? request.user.name ?? request.user.email ?? 'Equipo RH',
-        createdAt: historyRow.created_at,
-      },
-    })
-  } catch (error) {
-    next(error)
-  }
-})
+      response.json({
+        id: updated.id,
+        status: updated.estado,
+        owner: updated.responsable?.nombre ?? null,
+        registroHistorial: {
+          id: historyRow.id,
+          estadoAnterior: historyRow.estado_anterior,
+          estadoNuevo: historyRow.estado_nuevo,
+          comentario: historyRow.comentario,
+          cambiadoPor: autor?.nombre ?? request.user.name ?? request.user.email ?? 'Equipo RH',
+          createdAt: historyRow.created_at,
+        },
+      })
+    } catch (error) {
+      next(error)
+    }
+  },
+)
 
 router.get('/candidatos', async (_request, response, next) => {
   try {
@@ -1409,6 +1685,7 @@ router.get('/solicitudes/:id/documentos/:docId/descarga', async (request, respon
 // Subida de informe psicolaboral o notas/transcripción de entrevista a la carpeta privada
 router.post(
   '/solicitudes/:id/documentos',
+  requireRole(ROLES.ADMIN, ROLES.ANALISTA, ROLES.EVALUADOR),
   uploadExpediente.single('archivo'),
   async (request, response, next) => {
     let storagePath
@@ -1488,6 +1765,14 @@ router.post(
         .single()
 
       if (insertError) throw insertError
+
+      await logRecruitmentNotification({
+        solicitudId: request.params.id,
+        tipoEvento: 'documento_cargado',
+        asunto: `Documento agregado al expediente (${tipo})`,
+        detalle: `Archivo "${safeFileName}" incorporado a la carpeta privada.`,
+        creadoPor: request.user.id,
+      })
 
       response.status(201).json({
         id: inserted.id,

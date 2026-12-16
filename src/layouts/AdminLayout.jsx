@@ -69,6 +69,18 @@ export default function AdminLayout() {
             >
               Reportes ejecutivos
             </NavLink>
+            <NavLink
+              to={ROUTES.ADMIN_TEAM}
+              className={({ isActive }) =>
+                `rounded-md px-3 py-1.5 text-sm font-semibold transition ${
+                  isActive
+                    ? 'bg-[#FDF1EC] text-[#C03F14]'
+                    : 'text-[#2E3E48] hover:bg-slate-100 hover:text-[#1A252C]'
+                }`
+              }
+            >
+              Equipo y roles
+            </NavLink>
             <a
               href={ROUTES.HOME}
               target="_blank"
