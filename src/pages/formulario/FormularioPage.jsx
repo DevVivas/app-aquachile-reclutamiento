@@ -305,9 +305,17 @@ export default function FormularioPage() {
             : 'Tu solicitud se ha enviado correctamente.'}
         </p>
         {createdFolder?.folderCode && (
-          <p className="rounded bg-slate-100 px-3 py-2 text-xs font-semibold text-[#1A252C]">
-            Código de carpeta privada: {createdFolder.folderCode}
-          </p>
+          <div className="space-y-2">
+            <p className="rounded bg-slate-100 px-3 py-2 text-xs font-semibold text-[#1A252C]">
+              Código de seguimiento: {createdFolder.folderCode}
+            </p>
+            <Link
+              to={`${ROUTES.TRACKING}?codigo=${encodeURIComponent(createdFolder.folderCode)}`}
+              className="inline-block text-xs font-semibold text-[#D94E1F] underline"
+            >
+              Consultar estado de avance en línea →
+            </Link>
+          </div>
         )}
         <button
           type="button"

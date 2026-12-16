@@ -6,7 +6,7 @@ async function parseJsonResponse(response) {
     throw new Error('Tu sesión expiró. Vuelve a iniciar sesión.')
   }
   if (response.status === 403) {
-    throw new Error('No tienes permisos para acceder a esta carpeta privada.')
+    throw new Error('No tienes permisos para acceder a esta carpeta.')
   }
 
   let payload = null
@@ -19,13 +19,13 @@ async function parseJsonResponse(response) {
   }
 
   if (!response.ok) {
-    throw new Error(payload?.error || 'No fue posible procesar la operación en la carpeta.')
+    throw new Error(payload?.error || 'No fue posible completar la operación en la carpeta.')
   }
 
   return payload
 }
 
-export async function getCarpetaBySolicitud(solicitudId, { signal } = {}) {
+export async function getSolicitudCarpeta(solicitudId, { signal } = {}) {
   let response
   try {
     response = await fetch(`/api/solicitudes/${encodeURIComponent(solicitudId)}/carpeta`, {
@@ -38,36 +38,56 @@ export async function getCarpetaBySolicitud(solicitudId, { signal } = {}) {
   return parseJsonResponse(response)
 }
 
-export async function getCvSignedUrl(solicitudId) {
+export async function updateSolicitudEstado(solicitudId, { estado, comentario }) {
   let response
   try {
-    response = await fetch(`/api/solicitudes/${encodeURIComponent(solicitudId)}/cv`)
+    response = await fetch(`/api/solicitudes/${encodeURIComponent(solicitudId)}/estado`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ estado, comentario }),
+    })
   } catch {
     throw new Error(NETWORK_ERROR_MESSAGE)
   }
   return parseJsonResponse(response)
 }
 
-export async function getDocumentoSignedUrl(solicitudId, docId) {
+export async function getPublicPostulacionTracking(codigo, { signal } = {}) {
   let response
   try {
     response = await fetch(
-      `/api/solicitudes/${encodeURIComponent(solicitudId)}/documentos/${encodeURIComponent(docId)}/descarga`,
+      `/api/postulaciones/seguimiento/${encodeURIComponent(codigo.trim().toUpperCase())}`,
+      { signal },
     )
-  } catch {
+  } catch (error) {
+    if (error?.name === 'AbortError') throw error
     throw new Error(NETWORK_ERROR_MESSAGE)
   }
-  return parseJsonResponse(response)
+
+  let payload = null
+  try {
+    payload = await response.json()
+  } catch {
+    if (!response.ok) {
+      throw new Error('El servidor devolvió una respuesta no válida.')
+    }
+  }
+
+  if (!response.ok) {
+    throw new Error(payload?.error || 'No fue posible consultar el seguimiento.')
+  }
+
+  return payload
 }
 
 export async function uploadDocumentoCarpeta(
   solicitudId,
-  { tipo, archivo, autorizacionTranscripcion = false },
+  { tipo, archivo, autorizacionTranscripcion },
 ) {
   const formData = new FormData()
   formData.append('tipo', tipo)
   formData.append('archivo', archivo)
-  formData.append('autorizacionTranscripcion', autorizacionTranscripcion ? 'true' : 'false')
+  formData.append('autorizacionTranscripcion', String(Boolean(autorizacionTranscripcion)))
 
   let response
   try {
@@ -75,6 +95,18 @@ export async function uploadDocumentoCarpeta(
       method: 'POST',
       body: formData,
     })
+  } catch {
+    throw new Error(NETWORK_ERROR_MESSAGE)
+  }
+  return parseJsonResponse(response)
+}
+
+export async function getDocumentoCarpetaSignedUrl(solicitudId, docId) {
+  let response
+  try {
+    response = await fetch(
+      `/api/solicitudes/${encodeURIComponent(solicitudId)}/documentos/${encodeURIComponent(docId)}/descarga`,
+    )
   } catch {
     throw new Error(NETWORK_ERROR_MESSAGE)
   }

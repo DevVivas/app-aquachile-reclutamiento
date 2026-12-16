@@ -11,11 +11,13 @@ import { supabase } from './supabase.js'
 import {
   validateCandidateName,
   validateCatalogCargoPayload,
+  validateFolderTrackingCode,
   validateJobFamilyName,
   validateJobTitle,
   validateOfferPayload,
   validateOfferStatusChange,
   validateRubroPayload,
+  validateSolicitudStatusTransition,
 } from './validation.js'
 
 const MAX_CV_BYTES = 10 * 1024 * 1024
@@ -59,6 +61,11 @@ const submitLimiter = createRateLimiter({
   windowMs: 60 * 60 * 1000,
   max: 30,
   message: 'Demasiadas solicitudes desde esta red. Intenta nuevamente más tarde.',
+})
+const trackingLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 45,
+  message: 'Demasiadas consultas de seguimiento. Intenta nuevamente en unos minutos.',
 })
 
 function assertUuid(value) {
@@ -193,6 +200,28 @@ function mapCatalogCargo(row) {
   }
 }
 
+function maskCandidateName(fullName = '') {
+  const parts = String(fullName).trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return 'Postulante'
+  if (parts.length === 1) return parts[0]
+  return `${parts[0]} ${parts[1][0]?.toUpperCase() || ''}.`
+}
+
+function describeStageForCandidate(estado) {
+  switch (estado) {
+    case 'Pendiente':
+      return 'Postulación recibida y en revisión inicial de antecedentes.'
+    case 'En evaluación':
+      return 'Tu perfil se encuentra en etapa de entrevistas y evaluación psicolaboral.'
+    case 'Completada':
+      return 'Proceso de evaluación finalizado. Nuestro equipo se pondrá en contacto con los resultados.'
+    case 'Descartada':
+      return 'El proceso de selección para esta vacante ha concluido para tu postulación.'
+    default:
+      return 'Postulación registrada en el sistema.'
+  }
+}
+
 router.get('/health', (_request, response) => {
   response.status(200).json({ status: 'ok' })
 })
@@ -226,6 +255,79 @@ router.get('/catalogo/publico', async (_request, response, next) => {
         id: c.id,
         nombre: c.nombre,
         familiaCargo: c.familia_cargo,
+      })),
+    })
+  } catch (error) {
+    next(error)
+  }
+})
+
+// Público: consulta de estado de avance de una postulación por código único (v4)
+router.get('/postulaciones/seguimiento/:codigo', trackingLimiter, async (request, response, next) => {
+  try {
+    const codigo = validateFolderTrackingCode(decodeURIComponent(request.params.codigo))
+
+    const { data: carpeta, error: folderError } = await supabase
+      .from('carpetas_postulacion')
+      .select('solicitud_id,codigo_unico,created_at')
+      .eq('codigo_unico', codigo)
+      .maybeSingle()
+
+    if (folderError) throw folderError
+    if (!carpeta) {
+      throw new HttpError(404, 'No encontramos una postulación asociada a ese código de seguimiento.')
+    }
+
+    const { data: solicitud, error: reqError } = await supabase
+      .from('solicitudes')
+      .select(`
+        id,
+        cargo,
+        familia_cargo,
+        estado,
+        created_at,
+        candidato:candidatos(nombre),
+        oferta:ofertas(id,cargo,ubicacion,modalidad)
+      `)
+      .eq('id', carpeta.solicitud_id)
+      .maybeSingle()
+
+    if (reqError) throw reqError
+    if (!solicitud) {
+      throw new HttpError(404, 'No encontramos el registro de la postulación consultada.')
+    }
+
+    const { data: historial, error: histError } = await supabase
+      .from('historial_estados_solicitud')
+      .select('id,estado_anterior,estado_nuevo,created_at')
+      .eq('solicitud_id', solicitud.id)
+      .order('created_at', { ascending: true })
+
+    if (histError) throw histError
+
+    const candidato = Array.isArray(solicitud.candidato) ? solicitud.candidato[0] : solicitud.candidato
+    const oferta = Array.isArray(solicitud.oferta) ? solicitud.oferta[0] : solicitud.oferta
+
+    response.json({
+      codigoSeguimiento: carpeta.codigo_unico,
+      postulante: maskCandidateName(candidato?.nombre),
+      cargo: solicitud.cargo,
+      familiaCargo: solicitud.familia_cargo,
+      estadoActual: solicitud.estado,
+      descripcionEstado: describeStageForCandidate(solicitud.estado),
+      fechaPostulacion: solicitud.created_at,
+      oferta: oferta
+        ? {
+            cargo: oferta.cargo,
+            ubicacion: oferta.ubicacion,
+            modalidad: oferta.modalidad,
+          }
+        : null,
+      historial: (historial ?? []).map((item) => ({
+        id: item.id,
+        estado: item.estado_nuevo,
+        descripcion: describeStageForCandidate(item.estado_nuevo),
+        fecha: item.created_at,
       })),
     })
   } catch (error) {
@@ -846,6 +948,81 @@ router.get('/solicitudes', async (_request, response, next) => {
   }
 })
 
+// Actualizar etapa/estado de avance de una postulación y registrar historial auditable (v4)
+router.patch('/solicitudes/:id/estado', async (request, response, next) => {
+  try {
+    assertUuid(request.params.id)
+    const { estado, comentario } = validateSolicitudStatusTransition(request.body ?? {})
+
+    const { data: current, error: fetchError } = await supabase
+      .from('solicitudes')
+      .select('id,estado,responsable_id')
+      .eq('id', request.params.id)
+      .maybeSingle()
+
+    if (fetchError) throw fetchError
+    if (!current) {
+      throw new HttpError(404, 'No se encontró la solicitud indicada.')
+    }
+
+    if (current.estado === estado && !comentario) {
+      throw new HttpError(
+        400,
+        `La postulación ya se encuentra en estado "${estado}". Agrega una observación si deseas registrar una nota de avance.`,
+      )
+    }
+
+    const updateFields = {
+      estado,
+      updated_at: new Date().toISOString(),
+    }
+    if (!current.responsable_id && estado !== 'Pendiente') {
+      updateFields.responsable_id = request.user.id
+    }
+
+    const { data: updated, error: updateError } = await supabase
+      .from('solicitudes')
+      .update(updateFields)
+      .eq('id', request.params.id)
+      .select('id,estado,responsable:profiles(nombre)')
+      .single()
+
+    if (updateError) throw updateError
+
+    const { data: historyRow, error: histInsertError } = await supabase
+      .from('historial_estados_solicitud')
+      .insert({
+        solicitud_id: request.params.id,
+        estado_anterior: current.estado,
+        estado_nuevo: estado,
+        comentario,
+        cambiado_por: request.user.id,
+      })
+      .select('id,estado_anterior,estado_nuevo,comentario,created_at,autor:profiles(nombre)')
+      .single()
+
+    if (histInsertError) throw histInsertError
+
+    const autor = Array.isArray(historyRow.autor) ? historyRow.autor[0] : historyRow.autor
+
+    response.json({
+      id: updated.id,
+      status: updated.estado,
+      owner: updated.responsable?.nombre ?? null,
+      registroHistorial: {
+        id: historyRow.id,
+        estadoAnterior: historyRow.estado_anterior,
+        estadoNuevo: historyRow.estado_nuevo,
+        comentario: historyRow.comentario,
+        cambiadoPor: autor?.nombre ?? request.user.name ?? request.user.email ?? 'Equipo RH',
+        createdAt: historyRow.created_at,
+      },
+    })
+  } catch (error) {
+    next(error)
+  }
+})
+
 router.get('/candidatos', async (_request, response, next) => {
   try {
     const { data, error } = await supabase
@@ -861,7 +1038,7 @@ router.get('/candidatos', async (_request, response, next) => {
   }
 })
 
-// Detalle de la carpeta privada asociada a una solicitud (metadatos + documentos privados)
+// Detalle de la carpeta privada asociada a una solicitud (metadatos, historial de avance y documentos)
 router.get('/solicitudes/:id/carpeta', async (request, response, next) => {
   try {
     assertUuid(request.params.id)
@@ -874,6 +1051,7 @@ router.get('/solicitudes/:id/carpeta', async (request, response, next) => {
         familia_cargo,
         estado,
         created_at,
+        responsable:profiles(nombre),
         candidato:candidatos(id,nombre),
         oferta:ofertas(id,cargo,ubicacion,modalidad),
         carpeta:carpetas_postulacion(id,codigo_unico,nombre_carpeta,storage_prefix,created_at)
@@ -886,23 +1064,36 @@ router.get('/solicitudes/:id/carpeta', async (request, response, next) => {
       throw new HttpError(404, 'No se encontró la solicitud indicada.')
     }
 
-    const { data: docs, error: docsError } = await supabase
-      .from('documentos')
-      .select('id,tipo,nombre_archivo,mime_type,size_bytes,autorizacion_transcripcion,created_at')
-      .eq('solicitud_id', request.params.id)
-      .order('created_at', { ascending: false })
+    const [{ data: docs, error: docsError }, { data: historial, error: histError }] =
+      await Promise.all([
+        supabase
+          .from('documentos')
+          .select('id,tipo,nombre_archivo,mime_type,size_bytes,autorizacion_transcripcion,created_at')
+          .eq('solicitud_id', request.params.id)
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('historial_estados_solicitud')
+          .select('id,estado_anterior,estado_nuevo,comentario,created_at,autor:profiles(nombre)')
+          .eq('solicitud_id', request.params.id)
+          .order('created_at', { ascending: false }),
+      ])
 
     if (docsError) throw docsError
+    if (histError) throw histError
 
     const carpeta = Array.isArray(solicitud.carpeta) ? solicitud.carpeta[0] : solicitud.carpeta
     const candidato = Array.isArray(solicitud.candidato) ? solicitud.candidato[0] : solicitud.candidato
     const oferta = Array.isArray(solicitud.oferta) ? solicitud.oferta[0] : solicitud.oferta
+    const responsable = Array.isArray(solicitud.responsable)
+      ? solicitud.responsable[0]
+      : solicitud.responsable
 
     response.json({
       solicitudId: solicitud.id,
       cargo: solicitud.cargo,
       familiaCargo: solicitud.familia_cargo,
       estado: solicitud.estado,
+      responsable: responsable?.nombre ?? null,
       fechaSolicitud: solicitud.created_at,
       candidato: candidato ? { id: candidato.id, nombre: candidato.nombre } : null,
       oferta: oferta
@@ -916,6 +1107,17 @@ router.get('/solicitudes/:id/carpeta', async (request, response, next) => {
             createdAt: carpeta.created_at,
           }
         : null,
+      historialEstados: (historial ?? []).map((item) => {
+        const autor = Array.isArray(item.autor) ? item.autor[0] : item.autor
+        return {
+          id: item.id,
+          estadoAnterior: item.estado_anterior,
+          estadoNuevo: item.estado_nuevo,
+          comentario: item.comentario,
+          cambiadoPor: autor?.nombre ?? 'Sistema',
+          createdAt: item.created_at,
+        }
+      }),
       documentos: (docs ?? []).map((doc) => ({
         id: doc.id,
         tipo: doc.tipo,

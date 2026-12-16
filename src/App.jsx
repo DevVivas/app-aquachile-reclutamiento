@@ -11,15 +11,17 @@ import LoginPage from '@/pages/login/LoginPage.jsx'
 import GestionOfertasPage from '@/pages/ofertas-admin/GestionOfertasPage.jsx'
 import DetalleOfertaPage from '@/pages/portal/DetalleOfertaPage.jsx'
 import PortalOfertasPage from '@/pages/portal/PortalOfertasPage.jsx'
+import SeguimientoPostulacionPage from '@/pages/portal/SeguimientoPostulacionPage.jsx'
 
 export default function App() {
   return (
     <AuthProvider>
       <Routes>
-        {/* Público: portal de ofertas, detalle y formulario de postulación */}
+        {/* Público: portal de ofertas, detalle, postulación y seguimiento de avance */}
         <Route path={ROUTES.HOME} element={<PortalOfertasPage />} />
         <Route path={ROUTES.OFFER_DETAIL} element={<DetalleOfertaPage />} />
         <Route path={ROUTES.APPLY} element={<FormularioPage />} />
+        <Route path={ROUTES.TRACKING} element={<SeguimientoPostulacionPage />} />
         <Route path={ROUTES.LOGIN} element={<LoginPage />} />
 
         {/* Interno: dashboard, ofertas, catálogo de cargos/rubros y carpeta privada (requiere sesión) */}

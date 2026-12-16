@@ -2,6 +2,7 @@ export const ROUTES = {
   HOME: '/',
   OFFER_DETAIL: '/ofertas/:id',
   APPLY: '/postular',
+  TRACKING: '/seguimiento',
   LOGIN: '/login',
   ADMIN: '/admin',
   ADMIN_OFFERS: '/admin/ofertas',

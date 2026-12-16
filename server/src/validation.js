@@ -11,6 +11,8 @@ const CONTROL_CHARS_PATTERN = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/
 
 const ALLOWED_MODALITIES = ['Presencial', 'Híbrido', 'Remoto', 'Turnos / Faena']
 const ALLOWED_OFFER_STATUSES = ['Borrador', 'Publicada', 'Cerrada']
+const ALLOWED_SOLICITUD_STATUSES = ['Pendiente', 'En evaluación', 'Completada', 'Descartada']
+const FOLDER_CODE_PATTERN = /^AQ-\d{4}-[A-Z0-9]{6,12}$/
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 
 function normalizeText(value) {
@@ -191,4 +193,41 @@ export function validateCatalogCargoPayload(body) {
     descripcion_resumen: descripcion_resumen || null,
     activo,
   }
+}
+
+export function validateSolicitudStatusTransition(body) {
+  const estado = normalizeText(body?.estado)
+  if (!ALLOWED_SOLICITUD_STATUSES.includes(estado)) {
+    throw new HttpError(
+      400,
+      'El estado indicado debe ser Pendiente, En evaluación, Completada o Descartada.',
+    )
+  }
+
+  const comentario = normalizeMultilineText(body?.comentario)
+  if (comentario.length > 600 || CONTROL_CHARS_PATTERN.test(comentario)) {
+    throw new HttpError(400, 'El comentario de avance no puede superar los 600 caracteres.')
+  }
+  if (estado === 'Descartada' && comentario.length < 3) {
+    throw new HttpError(
+      400,
+      'Para marcar una postulación como Descartada debes registrar un motivo breve.',
+    )
+  }
+
+  return {
+    estado,
+    comentario: comentario || null,
+  }
+}
+
+export function validateFolderTrackingCode(raw) {
+  const code = normalizeText(raw).toUpperCase()
+  if (!FOLDER_CODE_PATTERN.test(code)) {
+    throw new HttpError(
+      400,
+      'Ingresa un código de seguimiento válido con formato AQ-AAAA-XXXXXXXX.',
+    )
+  }
+  return code
 }
